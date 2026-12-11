@@ -4,9 +4,11 @@
 보유 종목 현재가 업데이트 및 손익절 모니터링
 """
 import asyncio
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, TYPE_CHECKING, Optional
 
+from .. import observe_lines
 from ..models import TradingStock, StockState
 from strategies.base import SignalType
 from utils.logger import setup_logger
@@ -190,10 +192,13 @@ class PositionMonitor:
                 if not self.decision_engine:
                     continue
 
+                obs_tick_start = time.perf_counter()  # [관측-가격나이] 이 틱의 기록만 보게 하는 표식(로그 전용)
                 try:
                     await self._analyze_sell_for_stock(trading_stock)
                 except Exception as e:
                     self.logger.error(f"{trading_stock.stock_code} 매도 판단 오류: {e}")
+                # [관측-가격나이] 신호 없는 틱 — 폴백·건너뜀·나이 문턱 초과 · 종목당 60초 1줄+생략(판정 불변 · 예외 삼킴)
+                self._observe_price_quiet_tick(trading_stock, obs_tick_start)
 
         except Exception as e:
             self.logger.error(f"보유 종목 매도 판단 오류: {e}")
@@ -386,6 +391,11 @@ class PositionMonitor:
             현재가 또는 None
         """
         current_price = None
+        # [관측-가격나이] 메모(로그 전용 · 판정·반환값 불변) — 지역 변수만 두고 기록은 맨 끝에 한 번.
+        obs_source = None        # 판정에 넘기는 값이 나온 단(api/cache/data_collector)
+        obs_api = 'none'         # 1단 결과: ok / none / error
+        obs_carrier = None       # 2·3단 값의 수신 시각을 들고 있는 객체(캐시 dict · 수집기 Stock)
+        obs_t0 = time.perf_counter()
 
         # 1. API 직접 호출 (최신 가격, 손익절 판단에 가장 정확)
         try:
@@ -395,13 +405,18 @@ class PositionMonitor:
                 # 기준가(stck_sdpr) 보관 — [기업행위 의심] 경보용 · 실전 전용 · 반환값 불변
                 self._corp_action_remember_base(stock_code, current_price_info)
         except Exception as api_err:
+            obs_api = 'error'
             self.logger.warning(f"{stock_code} 현재가 API 조회 실패: {api_err}")
+        obs_api_sec = time.perf_counter() - obs_t0
+        if current_price is not None:
+            obs_source, obs_api = observe_lines.SOURCE_API, 'ok'
 
         # 2. 캐시된 현재가 폴백 (API 실패 시)
         if current_price is None:
             current_price_info = self.intraday_manager.get_cached_current_price(stock_code)
             if current_price_info:
                 current_price = current_price_info.get('current_price')
+                obs_source, obs_carrier = observe_lines.SOURCE_CACHE, current_price_info
                 self.logger.debug(f"{stock_code} 캐시된 현재가 사용: {current_price:,.0f}원")
 
         # 3. data_collector fallback (최종 수단)
@@ -409,11 +424,96 @@ class PositionMonitor:
             price_data = self.data_collector.get_stock(stock_code)
             if price_data and price_data.last_price > 0:
                 current_price = price_data.last_price
+                obs_source, obs_carrier = observe_lines.SOURCE_COLLECTOR, price_data
                 self.logger.debug(
                     f"{stock_code} data_collector 현재가 사용: {current_price:,.0f}원"
                 )
 
+        self._observe_note_price(stock_code, current_price, obs_source, obs_api, obs_api_sec, obs_carrier)
         return current_price
+
+    # =========================================================================
+    # [관측-가격나이] 판정에 쓴 가격의 출처·나이 (로그 전용 · 판정 불변 · 2026-12-11 「관측 줄만 먼저」)
+    #   줄 꼴·킬 스위치 = core/observe_lines.py · 세 메서드 모두 예외를 밖으로 내보내지 않는다.
+    # =========================================================================
+
+    def _observe_note_price(self, stock_code: str, price: Any, source: Optional[str],
+                            api_result: str, api_sec: Optional[float], carrier: Any) -> None:
+        """`_get_current_price` 가 돌려줄 값의 출처·수신 시각을 종목별로 적어 둔다(다음 두 메서드가 읽음)."""
+        try:
+            notes = getattr(self, '_observe_price_notes', None)
+            if notes is None:
+                notes = self._observe_price_notes = {}
+            if not observe_lines.is_enabled():
+                notes.pop(stock_code, None)
+                return
+            received_wall = None
+            received_mono = None
+            if source == observe_lines.SOURCE_API:
+                received_wall = observe_lines.wall_now()
+                received_mono = observe_lines.mono_now()
+            elif source == observe_lines.SOURCE_CACHE and isinstance(carrier, dict):
+                received_wall = carrier.get('update_time')
+            elif source == observe_lines.SOURCE_COLLECTOR:
+                bars = getattr(carrier, 'ohlcv_data', None)
+                if bars:
+                    received_wall = getattr(bars[-1], 'timestamp', None)
+            notes[stock_code] = {
+                'price': price, 'source': source or observe_lines.SOURCE_NONE, 'api': api_result,
+                'api_sec': api_sec, 'received_wall': received_wall, 'received_mono': received_mono,
+                'noted_mono': observe_lines.mono_now(), 'signaled': False,
+            }
+        except Exception as e:
+            try:
+                getattr(self, '_observe_price_notes', {}).pop(stock_code, None)
+            except Exception:
+                pass
+            observe_lines.warn_once(self, '가격나이 메모', e)
+
+    def _observe_price_age_sec(self, note: Dict[str, Any]) -> Optional[float]:
+        if note.get('received_mono') is not None:
+            return observe_lines.mono_now() - note['received_mono']
+        return observe_lines.seconds_between(observe_lines.wall_now(), note.get('received_wall'))
+
+    def _observe_price_signal(self, trading_stock: TradingStock, reason: str) -> None:
+        """매도 신호 틱 — 신호 줄 바로 뒤 1줄(항상)."""
+        try:
+            if not observe_lines.is_enabled():
+                return
+            code = trading_stock.stock_code
+            note = getattr(self, '_observe_price_notes', {}).get(code)
+            if note is None:
+                self.logger.info(observe_lines.price_age_line(
+                    code, '신호', '기록없음', None, None, None, None, '-', reason))
+                return
+            note['signaled'] = True
+            self.logger.info(observe_lines.price_age_line(
+                code, '신호', note['source'], note['price'], self._observe_price_age_sec(note),
+                note['received_wall'], note['api_sec'], note['api'], reason))
+        except Exception as e:
+            observe_lines.warn_once(self, '가격나이 신호 줄', e)
+
+    def _observe_price_quiet_tick(self, trading_stock: TradingStock, tick_start_mono: float) -> None:
+        """신호 없는 틱 — 폴백·판정 건너뜀·나이 문턱 초과일 때 줄. 이 틱에 적힌 메모만 본다.
+        줄임(종목당 첫 줄 바로 · 그 뒤 60초 1줄 + `생략=N` · 전이 즉시 · 정상 복귀 때 남은 생략 털기)은
+        `observe_lines.QuietTickThrottle` 이 정한다 — 계기 없는 틱도 넘겨야 «복귀» 를 안다."""
+        try:
+            if not observe_lines.is_enabled():
+                return
+            code = trading_stock.stock_code
+            note = getattr(self, '_observe_price_notes', {}).get(code)
+            if note is None or note['signaled'] or note['noted_mono'] < tick_start_mono:
+                return
+            age = self._observe_price_age_sec(note)
+            trigger = observe_lines.quiet_tick_trigger(note['source'], note['price'], age)
+            throttle = getattr(self, '_observe_quiet_throttle', None)
+            if throttle is None:
+                throttle = self._observe_quiet_throttle = observe_lines.QuietTickThrottle()
+            for line in throttle.lines(code, trigger, note['source'], note['price'], age,
+                                       note['received_wall'], note['api_sec'], note['api']):
+                self.logger.info(line)
+        except Exception as e:
+            observe_lines.warn_once(self, '가격나이 틱 줄', e)
 
     # =========================================================================
     # [기업행위 의심] 기준가 불연속 경보 (실전 전용 · 판정 불변 · 2026-10-10 (a′))
@@ -485,6 +585,9 @@ class PositionMonitor:
         stock_code = trading_stock.stock_code
         max_retries = 3
         retry_delay = 2  # 초
+
+        # [관측-가격나이] 매도 신호 틱 1줄 — 신호 줄 바로 뒤 · 판정·주문 불변 · 예외 삼킴
+        self._observe_price_signal(trading_stock, reason)
 
         # Circuit Breaker 체크 (활성 상태이면 매도 시도 자체를 차단)
         if self._is_circuit_breaker_active(stock_code):

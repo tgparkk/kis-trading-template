@@ -8,6 +8,7 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from .. import observe_lines
 from ..models import OrderType, OrderStatus
 from utils.korean_time import now_kst, is_market_open
 from utils.async_helpers import run_with_timeout
@@ -303,6 +304,9 @@ class OrderMonitorMixin:
         is_actual_unfilled = bool(status_data.get('actual_unfilled', False))
         is_status_unknown = bool(status_data.get('status_unknown', False))
 
+        # [관측-주문거부]·[관측-체결시각] 메모 — 로그 전용 · 아래 분기·대기·반환값 불변 · 예외 삼킴
+        self._observe_order_status(order_id, order, status_data, filled_qty, is_status_unknown)
+
         # 상태 업데이트
         order.filled_quantity = filled_qty
         order.remaining_quantity = remaining_qty
@@ -478,6 +482,8 @@ class OrderMonitorMixin:
 
         self._move_to_completed(order_id)
         self.logger.info(f"주문 완전 체결 확정: {order_id} ({order.stock_code}) - {filled_qty}주 @{filled_price:,.0f}원")
+        # [관측-체결시각] 체결 확정 줄 옆 1줄 — 로그 전용 · 아래 DB 저장·콜백·알림 불변 · 예외 삼킴
+        self._observe_fill_timing(order_id, order, status_data)
 
         # 실전 매매 시 DB에 거래 기록 저장
         await self._save_real_trade_to_db(order, filled_price)
@@ -526,3 +532,44 @@ class OrderMonitorMixin:
                 )
         else:
             self.logger.warning(f"수량 불일치: 체결({filled_qty}) + 잔여({remaining_qty}) != 주문({order.quantity})")
+
+    # =========================================================================
+    # 관측 줄 (로그 전용 · 판정·대기·재시도·DB 불변 · 2026-12-11 「관측 줄만 먼저」)
+    #   줄 꼴·킬 스위치 = core/observe_lines.py · 두 메서드 모두 예외를 밖으로 내보내지 않는다.
+    # =========================================================================
+
+    def _observe_order_status(self: 'OrderManagerBase', order_id: str, order, status_data: dict,
+                              filled_qty: int, is_status_unknown: bool) -> None:
+        """① `rjct_qty` > 0 이면 [관측-주문거부] WARNING(주문당 1번) ② 응답이 «덜 체결» 을 명시하면
+        그 시각을 «직전 미체결 확인» 으로 적어 둔다([관측-체결시각] 이 읽음 · 상태 불명은 적지 않는다)."""
+        try:
+            if not observe_lines.is_enabled():
+                return
+            now = observe_lines.wall_now()
+            logged = getattr(self, '_observe_rejected_ids', None)
+            if logged is None:
+                logged = self._observe_rejected_ids = set()
+            if order_id not in logged:
+                line = observe_lines.rejection_line(
+                    order_id, order, status_data, getattr(self, 'order_timeouts', {}).get(order_id), now)
+                if line:
+                    logged.add(order_id)
+                    self.logger.warning(line)
+            if not is_status_unknown and filled_qty < order.quantity:
+                seen = getattr(self, '_observe_unfilled_seen', None)
+                if seen is None:
+                    seen = self._observe_unfilled_seen = {}
+                seen[order_id] = now
+        except Exception as e:
+            observe_lines.warn_once(self, '주문 상태 관측', e)
+
+    def _observe_fill_timing(self: 'OrderManagerBase', order_id: str, order, status_data: dict) -> None:
+        """[관측-체결시각] — KIS 주문시각(ord_tmd) · 봇 주문 · 직전 미체결 확인 · 봇 확정 시각 1줄."""
+        try:
+            last_unfilled = getattr(self, '_observe_unfilled_seen', {}).pop(order_id, None)
+            if not observe_lines.is_enabled():
+                return
+            self.logger.info(observe_lines.fill_timing_line(
+                order_id, order, status_data, last_unfilled, observe_lines.wall_now()))
+        except Exception as e:
+            observe_lines.warn_once(self, '체결시각 줄', e)
