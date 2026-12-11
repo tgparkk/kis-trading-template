@@ -5,7 +5,7 @@
 
 | 접두 | 호출부 | 언제 |
 |---|---|---|
-| `[관측-가격나이]` | `PositionMonitor._execute_sell`(신호 틱) · `_check_positioned_stocks_for_sell`(신호 없는 틱) | 매도 신호 틱마다 1줄 · 신호 없는 틱은 폴백·판정 건너뜀·나이 문턱 초과일 때만 |
+| `[관측-가격나이]` | `PositionMonitor._execute_sell`(신호 틱) · `_check_positioned_stocks_for_sell`(신호 없는 틱) | 매도 신호 틱마다 1줄(줄이지 않음) · 신호 없는 틱은 폴백·판정 건너뜀·나이 문턱 초과일 때만 — 종목당 첫 줄은 바로, 그 뒤 60초에 1줄 + `생략=N`(`QuietTickThrottle`) |
 | `[관측-체결시각]` | `OrderMonitorMixin._handle_full_fill` | 「주문 완전 체결 확정」 줄 바로 뒤 1줄 |
 | `[관측-주문거부]` | `OrderMonitorMixin._process_order_status` | 상태 조회 응답 `rjct_qty`(거부수량) > 0 — 주문당 1번 WARNING |
 
@@ -24,13 +24,14 @@
 세 묶음을 한꺼번에 끈다. `.env` 는 `config/env_bootstrap.py` 가 읽고 OS env 가 이긴다. 호출 시점에 읽는다.
 모르는 값은 on — 판정을 바꾸지 않는 로그라 오타로 조용히 꺼지는 쪽이 더 나쁘다(`CORP_ACTION_PRICE_ALERT` 와 같은 꼴).
 
-시계: 관측 전용 `wall_now()`·`time.monotonic()` 을 쓴다 — `utils.korean_time.now_kst` 를 부르지 않으므로
-판정 코드의 `now_kst` 호출 횟수·순서가 이 모듈 때문에 바뀌지 않는다.
+시계: 관측 전용 `wall_now()`·`mono_now()`(= `time.perf_counter()`) 를 쓴다 — `utils.korean_time.now_kst` 를
+부르지 않으므로 판정 코드의 `now_kst` 호출 횟수·순서가 이 모듈 때문에 바뀌지 않는다. 매매 코드의 쿨다운·타임아웃
+시계와도 섞지 않는다.
 """
 import os
 import time
 from datetime import datetime
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 import pytz
 
@@ -39,6 +40,16 @@ _OFF_VALUES = frozenset({"off", "0", "false", "no", "disable", "disabled"})
 
 # 신호 없는 틱에서 «줄을 찍을지» 만 정한다 — 판정에는 쓰지 않는다.
 PRICE_AGE_LOG_THRESHOLD_SEC = 30.0
+
+# 신호 없는 틱 줄 줄임 간격(종목당). 60초 = 장애 «구간» 을 분 단위로 되짚기엔 충분하고, 틱(≈3초)마다 찍으면
+# 36종목 종일 장애 하루 ≈28만 줄(≈56MB)로 회전 한도(10MB × 8)를 넘어 그날 아침 로그가 밀려나는 것을
+# 종목당 분당 1줄(≈1.4만 줄)로 묶는다(12-11 리뷰 M1 · 사장님 「로그 줄임 넣고 재리뷰」). 판정에는 쓰지 않는다.
+QUIET_TICK_LOG_INTERVAL_SEC = 60.0
+# 감시에서 빠진 종목(매도·상태 변경)의 줄임 상태를 지우는 시간. 감시 중 종목은 루프마다(≈3초) 갱신되므로
+# 5분 넘게 안 보이면 감시 밖으로 본다. 지울 때 남은 생략 수는 `계기=정리` 1줄로 털어 잃지 않는다.
+QUIET_TICK_STATE_TTL_SEC = 300.0
+TRIGGER_RECOVERED = "복귀"   # 계기 있던 종목이 정상 틱으로 돌아옴(남은 생략 털기)
+TRIGGER_EVICTED = "정리"     # 감시에서 빠진 종목의 상태를 지움(남은 생략 털기)
 
 PREFIX_PRICE_AGE = "[관측-가격나이]"
 PREFIX_FILL_TIME = "[관측-체결시각]"
@@ -68,7 +79,9 @@ def wall_now() -> datetime:
 
 
 def mono_now() -> float:
-    return time.monotonic()
+    """관측 전용 단조시계 — `time.perf_counter()`(Windows 3.9 의 `time.monotonic()` 은 해상도 15.6ms 라
+    `api소요` 가 0.00/0.02s 로 뭉개진다 · 12-11 리뷰 L5)."""
+    return time.perf_counter()
 
 
 def warn_once(owner: Any, where: str, err: BaseException) -> None:
@@ -161,13 +174,103 @@ def quiet_tick_trigger(source: Optional[str], price: Any, age_sec: Optional[floa
 
 def price_age_line(stock_code: str, trigger: str, source: Optional[str], price: Any,
                    age_sec: Optional[float], received_at: Any, api_sec: Optional[float],
-                   api_result: str, reason: Optional[str] = None) -> str:
+                   api_result: str, reason: Optional[str] = None, skipped: int = 0) -> str:
     line = (f"{PREFIX_PRICE_AGE} {stock_code} 계기={trigger} 출처={source or SOURCE_NONE} "
             f"가격={_fmt_price(price)} 나이={_fmt_sec(age_sec)} 수신={_fmt_hms(received_at)} "
             f"api소요={_fmt_sec(api_sec, 2)} api={api_result}")
+    if skipped:
+        line += f" 생략={skipped}"
     if reason:
         line += f" 사유={reason}"
     return line
+
+
+class _Streak:
+    """한 종목의 «계기 있는 틱» 이 이어지는 동안의 줄임 상태."""
+
+    __slots__ = ("trigger", "source", "last_line", "last_seen", "skipped")
+
+    def __init__(self, trigger: str, source: str, now: float) -> None:
+        self.trigger = trigger      # 직전 줄의 계기(폴백·건너뜀·나이초과)
+        self.source = source        # 직전 줄의 출처(api·cache·data_collector·none)
+        self.last_line = now        # 직전 줄을 찍은 시각(관측 단조시계)
+        self.last_seen = now        # 이 종목을 마지막으로 본 시각(TTL 정리용)
+        self.skipped = 0            # 직전 줄 뒤로 같은 계기·출처라 찍지 않은 틱 수
+
+
+class QuietTickThrottle:
+    """`[관측-가격나이]` 신호 없는 틱 줄 줄임 — 종목당 상태 기계(로그 전용 · 판정·주문과 무관).
+
+    `lines()` 는 그 틱에 찍을 줄 목록만 돌려준다(보통 0~1줄). 상태는 «계기 있는 틱이 이어지는 종목» 에만 있다.
+      · 상태 없음 + 계기 있음          → 바로 1줄 · 상태 만듦
+      · 계기나 출처가 직전 줄과 다름     → 바로 1줄(+ 직전 상태의 `생략=N`) · 상태 바꿈   (전이는 놓치지 않는다)
+      · 같음 · 직전 줄 뒤 60초 이상     → 1줄(+ `생략=N`) · 생략 0 으로
+      · 같음 · 60초 안                → 줄 없음 · 생략 +1
+      · 계기 없음(정상 틱) + 상태 있음  → 생략 > 0 이면 `계기=복귀` 1줄 · 상태 지움
+      · TTL(5분) 넘게 안 보인 상태      → 생략 > 0 이면 `계기=정리` 1줄 · 상태 지움   (감시에서 빠진 종목)
+    `생략=N` = 같은 종목의 직전 줄과 계기·출처가 같아 찍지 않은 틱 수. 그래서 언제나
+    «계기 있는 틱 수» = (복귀·정리 아닌 줄 수) + (모든 줄의 생략 합) + (아직 털지 않은 생략) 이고,
+    줄 수는 줄임 없이 틱마다 찍을 때(1차)보다 많아지지 않는다.
+    크기 상한 = 계기가 이어지는 감시 중 종목 수 + 최근 TTL 안에 감시에서 빠진 종목 수(정리는 60초마다).
+    시계 = 관측 단조시계(`mono_now` · 시험은 `clock` 주입) — 매매 코드의 now_kst·쿨다운·타임아웃과 섞지 않는다.
+    신호 틱(`계기=신호`)은 여기를 거치지 않는다(줄이지 않음 · 상태도 안 건드림).
+    """
+
+    __slots__ = ("interval_sec", "ttl_sec", "_clock", "_state", "_last_sweep")
+
+    def __init__(self, interval_sec: float = QUIET_TICK_LOG_INTERVAL_SEC,
+                 ttl_sec: float = QUIET_TICK_STATE_TTL_SEC,
+                 clock: Optional[Callable[[], float]] = None) -> None:
+        self.interval_sec = interval_sec
+        self.ttl_sec = ttl_sec
+        self._clock = clock
+        self._state: Dict[str, _Streak] = {}
+        self._last_sweep: Optional[float] = None
+
+    def __len__(self) -> int:
+        return len(self._state)
+
+    def lines(self, stock_code: str, trigger: Optional[str], source: Optional[str], price: Any,
+              age_sec: Optional[float], received_at: Any, api_sec: Optional[float],
+              api_result: str) -> List[str]:
+        now = self._clock() if self._clock is not None else mono_now()
+        out = self._sweep(now)
+        src = source or SOURCE_NONE
+        st = self._state.get(stock_code)
+        if trigger is None:
+            if st is not None:
+                del self._state[stock_code]
+                if st.skipped > 0:
+                    out.append(price_age_line(stock_code, TRIGGER_RECOVERED, src, price, age_sec, received_at,
+                                              api_sec, api_result, skipped=st.skipped))
+            return out
+        if st is None or st.trigger != trigger or st.source != src:
+            carried = st.skipped if st is not None else 0
+            self._state[stock_code] = _Streak(trigger, src, now)
+            out.append(price_age_line(stock_code, trigger, src, price, age_sec, received_at, api_sec, api_result,
+                                      skipped=carried))
+            return out
+        st.last_seen = now
+        if now - st.last_line >= self.interval_sec:
+            out.append(price_age_line(stock_code, trigger, src, price, age_sec, received_at, api_sec, api_result,
+                                      skipped=st.skipped))
+            st.last_line, st.skipped = now, 0
+        else:
+            st.skipped += 1
+        return out
+
+    def _sweep(self, now: float) -> List[str]:
+        """TTL 넘게 안 보인 종목 상태를 지운다(60초에 한 번). 남은 생략이 있으면 `계기=정리` 줄로 턴다."""
+        if self._last_sweep is not None and now - self._last_sweep < self.interval_sec:
+            return []
+        self._last_sweep = now
+        out = []
+        for code in [c for c, st in self._state.items() if now - st.last_seen > self.ttl_sec]:
+            st = self._state.pop(code)
+            if st.skipped > 0:
+                out.append(price_age_line(code, TRIGGER_EVICTED, st.source, None, None, None, None, "-",
+                                          skipped=st.skipped))
+        return out
 
 
 def _side_label(order: Any) -> str:

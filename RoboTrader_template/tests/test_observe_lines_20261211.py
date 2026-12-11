@@ -12,7 +12,10 @@
   ⓓ 킬 스위치 OBSERVE_LINES=off 면 새 줄 0.
 KIS·DB·텔레그램 호출 0 — 브로커·엔진·수집기는 전부 가짜다.
 """
+import asyncio
 import contextlib
+import random
+import re
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -318,11 +321,13 @@ def _apply_mode(monkeypatch, mode):
     elif mode == "raise_late":            # 메모·줄 만들기 도중 예외
         for name in ("wall_now", "price_age_line", "quiet_tick_trigger", "rejection_line", "fill_timing_line"):
             monkeypatch.setattr(ol, name, _raise)
+    elif mode == "raise_throttle":        # (2차) 줄임 상태 코드에서 예외
+        monkeypatch.setattr(ol.QuietTickThrottle, "lines", _raise)
     else:
         assert mode == "on"
 
 
-MODES = ["on", "off", "raise_enabled", "raise_late"]
+MODES = ["on", "off", "raise_enabled", "raise_late", "raise_throttle"]
 
 
 # ---------------------------------------------------------------------------
@@ -555,3 +560,521 @@ class TestPureHelpers:
 
     def test_seconds_between_mixed_tz_is_none(self):
         assert ol.seconds_between(OM_NOW, OM_NOW.replace(tzinfo=None)) is None
+
+
+# ===========================================================================
+# 2차(12-11 밤 · 사장님 「로그 줄임 넣고 재리뷰」) — 신호 없는 틱 줄 줄임(리뷰 M1) · perf_counter(L5) ·
+# 리뷰 L9 가 «빠졌다» 고 한 경우(CancelledError 전파 · 차단기 켜짐 · 같은 종목 두 슬롯)
+# ===========================================================================
+
+CODE_B = "000660"
+SLOTS_TWO_SAME = ((CODE, "dt"), (CODE, "ma20"))
+SLOTS_TWO_CODES = ((CODE, "dt"), (CODE_B, "dt"))
+STEP = 3.0   # 틱 간격(초) — 메인 루프 LOOP_INTERVAL 꼴
+
+
+async def run_pm_ticks(monitor_cls, ticks, paper=False, slots=((CODE, "dt"),), breaker=False,
+                       now_modules=(pm_mod,), throttle_clock=None, step_sec=STEP):
+    """여러 틱 하네스 — 같은 모니터로 `_check_positioned_stocks_for_sell` 을 틱 수만큼 돌린다.
+
+    ticks = 틱마다 시나리오 이름(모든 종목 같음) 또는 {종목: 시나리오}. slots = (종목, 슬롯 이름) 묶음 — 같은 종목을
+    두 번 넣으면 «같은 종목 두 슬롯». breaker=True 면 매도 차단기가 켜진 채로 시작(1분 전 활성 · 쿨다운 30분 안).
+    throttle_clock(_Clock) 을 주면 줄임 시계로 주입하고 틱마다 step_sec 씩 민다(수정 전 코드에는 안 쓰이는 속성 —
+    같은 하네스를 f72fea6 판에도 물려 GOLDEN_PM_TICK_CALLS 를 뽑았다).
+    """
+    calls = []
+    current = {}
+
+    class Intraday:
+        def get_current_price_for_sell(self, code):
+            calls.append(("get_current_price_for_sell", code))
+            kind, api_price, _ = PM_SCENARIOS[current[code]]
+            if kind == "raise":
+                raise RuntimeError("EGW00300")
+            if kind == "none":
+                return None
+            return {"stock_code": code, "current_price": api_price}
+
+        def get_cached_current_price(self, code):
+            calls.append(("get_cached_current_price", code))
+            return None
+
+    class Collector:
+        def get_stock(self, code):
+            calls.append(("data_collector.get_stock", code))
+            col_price = PM_SCENARIOS[current[code]][2]
+            if col_price is None:
+                return None
+            s = Stock(code=code, name="테스트")
+            if col_price > 0:
+                s.add_ohlcv(OHLCVData(timestamp=PM_NOW - timedelta(seconds=COLLECTOR_AGE_SEC), stock_code=code,
+                                      open_price=col_price, high_price=col_price, low_price=col_price,
+                                      close_price=col_price, volume=0))
+            return s
+
+    class Engine:
+        config = SimpleNamespace()   # paper_trading 값 없음 → [기업행위 의심] 훅 무동작(DB 0)
+        virtual_trading = None
+
+        async def execute_real_sell(self, ts, reason):
+            calls.append(("execute_real_sell", ts.stock_code, ts.position.quantity, reason, ts.owner_strategy.name))
+            return True
+
+        async def execute_virtual_sell(self, ts, price, reason):
+            calls.append(("execute_virtual_sell", ts.stock_code, ts.position.quantity, float(price), reason,
+                          ts.owner_strategy.name))
+            return True
+
+    stocks = {}
+    for code, slot in slots:
+        ts = TradingStock(stock_code=code, stock_name="테스트", state=StockState.POSITIONED, selected_time=PM_NOW)
+        ts.position = Position(stock_code=code, quantity=QTY, avg_price=AVG)
+        ts.stop_loss_rate = 0.10
+        ts.target_profit_rate = 0.10
+        ts.owner_strategy = SimpleNamespace(name=slot, max_holding_days=None)
+        stocks[(code, slot)] = ts
+    sm = SimpleNamespace(stocks_by_state={StockState.POSITIONED: stocks})
+    mon = monitor_cls(sm, Mock(), Intraday(), Collector())
+    mon.logger = CapLogger()
+    mon._paper_trading = paper
+    mon.decision_engine = Engine()
+    if breaker:
+        for code, _ in slots:
+            mon._sell_fail_counts[code] = 3
+            mon._sell_fail_times[code] = PM_NOW - timedelta(minutes=1)
+    if throttle_clock is not None:
+        mon._observe_quiet_throttle = ol.QuietTickThrottle(clock=throttle_clock)
+    codes = sorted({c for c, _ in slots})
+    per_tick = []
+    with contextlib.ExitStack() as stack:
+        for mod in now_modules:
+            stack.enter_context(patch.object(mod, "now_kst", lambda: PM_NOW))
+        for spec in ticks:
+            current.clear()
+            current.update(spec if isinstance(spec, dict) else {c: spec for c in codes})
+            n0 = len(calls)
+            await mon._check_positioned_stocks_for_sell()
+            per_tick.append(calls[n0:])
+            if throttle_clock is not None:
+                throttle_clock.t += step_sec
+    return {
+        "calls": per_tick,
+        "is_selling": {f"{c}/{s}": ts.is_selling for (c, s), ts in stocks.items()},
+        "sell_fail_counts": dict(mon._sell_fail_counts),
+        "breaker_codes": sorted(mon._sell_fail_times),
+        "logs": mon.logger.lines,
+    }
+
+
+# 줄임 시퀀스(3초 간격): 폴백 25틱(0~72초) → 건너뜀 3틱(75~81초) → 정상 2틱(84·87초) → 폴백 2틱(90·93초)
+THROTTLE_SEQ = ["fallback_hold"] * 25 + ["never"] * 3 + ["api_ok_hold"] * 2 + ["fallback_hold"] * 2
+
+PM_TICK_CASES = {
+    "breaker_api_ok_stop_x2": dict(ticks=["api_ok_stop"] * 2, breaker=True),
+    "breaker_fallback_stop_paper": dict(ticks=["fallback_stop"], breaker=True, paper=True),
+    "two_slots_api_ok_stop": dict(ticks=["api_ok_stop"], slots=SLOTS_TWO_SAME),
+    "two_slots_fallback_stop_paper": dict(ticks=["fallback_stop"], slots=SLOTS_TWO_SAME, paper=True),
+    "two_slots_fallback_hold_x2": dict(ticks=["fallback_hold"] * 2, slots=SLOTS_TWO_SAME),
+    "repeat_signal_real_x3": dict(ticks=["api_ok_stop"] * 3),
+    "repeat_signal_paper_x5": dict(ticks=["fallback_stop"] * 5, paper=True),
+    "throttle_sequence": dict(ticks=THROTTLE_SEQ),
+    "two_codes": dict(ticks=[{CODE: "fallback_hold", CODE_B: "api_ok_hold"}] * 2
+                      + [{CODE: "fallback_hold", CODE_B: "never"}] * 2
+                      + [{CODE: "api_ok_hold", CODE_B: "never"}],
+                      slots=SLOTS_TWO_CODES),
+}
+
+
+def _fetch(code, fallback):
+    """`_get_current_price` 호출 모양 — 1단만(성공·0 응답) 또는 1·2·3단 전부(실패 → 폴백)."""
+    out = [("get_current_price_for_sell", code)]
+    if fallback:
+        out += [("get_cached_current_price", code), ("data_collector.get_stock", code)]
+    return out
+
+
+def _real(slot):
+    return ("execute_real_sell", CODE, QTY, _STOP_REASON, slot)
+
+
+def _paper(slot):
+    return ("execute_virtual_sell", CODE, QTY, 89_000.0, _STOP_REASON, slot)
+
+
+# 수정 전 코드(f72fea6 판 position_monitor.py 를 `git show` 로 따로 적재)에 run_pm_ticks 를 물려 뽑은 틱별 호출
+# (2026-12-11 밤 2차 1회 대조 — 스크립트·출력 = TEST_RESULT_2.md 부록 · 「GOLDEN일치=True」 9/9).
+GOLDEN_PM_TICK_CALLS = {
+    # 차단기 켜짐: 신호는 나지만 주문 호출 0(틱마다 1단 조회만)
+    "breaker_api_ok_stop_x2": [_fetch(CODE, False)] * 2,
+    "breaker_fallback_stop_paper": [_fetch(CODE, True)],
+    # 같은 종목 두 슬롯: 슬롯마다 조회·판정·주문
+    "two_slots_api_ok_stop": [_fetch(CODE, False) + [_real("dt")] + _fetch(CODE, False) + [_real("ma20")]],
+    "two_slots_fallback_stop_paper": [_fetch(CODE, True) + [_paper("dt")] + _fetch(CODE, True) + [_paper("ma20")]],
+    "two_slots_fallback_hold_x2": [_fetch(CODE, True) * 2] * 2,
+    # 실전: 첫 틱 주문 뒤 is_selling 이 남아 다음 틱들은 «이미 매도 진행 중» 으로 주문 호출 0
+    "repeat_signal_real_x3": [_fetch(CODE, False) + [_real("dt")], _fetch(CODE, False), _fetch(CODE, False)],
+    "repeat_signal_paper_x5": [_fetch(CODE, True) + [_paper("dt")]] * 5,
+    "throttle_sequence": [_fetch(CODE, s != "api_ok_hold") for s in THROTTLE_SEQ],
+    "two_codes": [_fetch(CODE, True) + _fetch(CODE_B, False)] * 2
+                 + [_fetch(CODE, True) + _fetch(CODE_B, True)] * 2
+                 + [_fetch(CODE, False) + _fetch(CODE_B, True)],
+}
+
+
+class TestPositionMonitorTicksBehaviorUnchanged:
+    """2차 동작 불변 — 여러 틱·차단기·두 슬롯·두 종목에서 수정 전 호출(GOLDEN)과 같고, 모드끼리 같다.
+    모드에 `raise_throttle`(줄임 상태 코드 예외)을 더했다 — 1차 표(TestPositionMonitorBehaviorUnchanged)도 같은 MODES 를 돈다."""
+
+    @pytest.mark.parametrize("name", sorted(PM_TICK_CASES))
+    async def test_calls_equal_pre_change_golden_in_every_mode(self, monkeypatch, name):
+        results = {}
+        for mode in MODES:
+            with monkeypatch.context() as mp:
+                _apply_mode(mp, mode)
+                results[mode] = await run_pm_ticks(PositionMonitor, throttle_clock=_Clock(0.0),
+                                                   **PM_TICK_CASES[name])
+            assert results[mode]["calls"] == GOLDEN_PM_TICK_CALLS[name], mode
+        base = _behavior(results["off"])
+        for mode in MODES:
+            assert _behavior(results[mode]) == base, mode
+        assert obs_lines(results["off"]["logs"]) == []
+        for mode in ("raise_enabled", "raise_late", "raise_throttle"):
+            fails = [m for m in obs_lines(results[mode]["logs"]) if m.startswith("[관측] 기록 실패")]
+            assert len(fails) <= 1, (mode, fails)
+
+
+# ---------------------------------------------------------------------------
+# 줄임 상태 기계 — 순수(시계 주입 · 실제 sleep 없음)
+# ---------------------------------------------------------------------------
+
+def _feed(th, clock, t, code, trigger, source=ol.SOURCE_COLLECTOR, price=95_000.0):
+    clock.t = t
+    api = "ok" if trigger is None else "error"
+    return th.lines(code, trigger, source, price, 40.0 if trigger else 0.0, PM_NOW, 0.01, api)
+
+
+def _skipped(line):
+    m = re.search(r" 생략=(\d+)", line)
+    return int(m.group(1)) if m else 0
+
+
+def _trigger(line):
+    return re.search(r" 계기=(\S+) ", line).group(1)
+
+
+class TestQuietTickThrottle:
+    def test_interval_constant_is_60s_and_log_only(self):
+        assert ol.QUIET_TICK_LOG_INTERVAL_SEC == 60.0
+        assert ol.QUIET_TICK_STATE_TTL_SEC == 300.0
+
+    def test_first_line_now_then_one_per_60s_with_exact_skip_count(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        emitted = {}
+        for i in range(41):                                   # 0, 3, …, 120초
+            out = _feed(th, clock, i * STEP, CODE, "폴백")
+            if out:
+                emitted[i * STEP] = out
+        assert sorted(emitted) == [0.0, 60.0, 120.0]
+        assert all(len(v) == 1 for v in emitted.values())
+        assert " 생략=" not in emitted[0.0][0]                  # 첫 줄엔 생략 없음(0)
+        assert _skipped(emitted[60.0][0]) == 19                # 3~57초 19틱
+        assert _skipped(emitted[120.0][0]) == 19               # 63~117초 19틱
+        assert emitted[0.0][0].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=폴백 출처=data_collector 가격=95,000 ")
+
+    def test_trigger_change_logs_immediately_with_previous_skip_count(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        assert len(_feed(th, clock, 0, CODE, "폴백")) == 1
+        assert _feed(th, clock, 3, CODE, "폴백") == []
+        assert _feed(th, clock, 6, CODE, "폴백") == []
+        out = _feed(th, clock, 9, CODE, "건너뜀", source=ol.SOURCE_NONE, price=None)
+        assert len(out) == 1
+        assert _trigger(out[0]) == "건너뜀" and " 출처=none " in out[0] and _skipped(out[0]) == 2
+
+    def test_source_change_logs_immediately(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        _feed(th, clock, 0, CODE, "폴백")
+        assert _feed(th, clock, 3, CODE, "폴백") == []
+        out = _feed(th, clock, 6, CODE, "폴백", source=ol.SOURCE_CACHE)
+        assert len(out) == 1 and " 출처=cache " in out[0] and _skipped(out[0]) == 1
+
+    def test_recovery_flushes_remaining_skips_then_restarts(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        _feed(th, clock, 0, CODE, "폴백")
+        for t in (3, 6, 9):
+            assert _feed(th, clock, t, CODE, "폴백") == []
+        out = _feed(th, clock, 12, CODE, None, source=ol.SOURCE_API)
+        assert len(out) == 1
+        assert _trigger(out[0]) == ol.TRIGGER_RECOVERED and " 출처=api " in out[0] and _skipped(out[0]) == 3
+        assert len(th) == 0
+        assert _feed(th, clock, 15, CODE, None, source=ol.SOURCE_API) == []
+        again = _feed(th, clock, 18, CODE, "폴백")               # 새 장애 = 60초 기다리지 않고 바로
+        assert len(again) == 1 and " 생략=" not in again[0]
+
+    def test_recovery_with_nothing_skipped_is_silent(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        _feed(th, clock, 0, CODE, "폴백")
+        assert _feed(th, clock, 3, CODE, None, source=ol.SOURCE_API) == []
+        assert len(th) == 0
+
+    def test_normal_ticks_keep_no_state(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        for i in range(100):
+            assert _feed(th, clock, i * STEP, CODE, None, source=ol.SOURCE_API) == []
+        assert len(th) == 0
+
+    def test_codes_are_independent(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        assert len(_feed(th, clock, 0, CODE, "폴백")) == 1
+        assert _feed(th, clock, 3, CODE, "폴백") == []
+        out_b = _feed(th, clock, 3, CODE_B, "폴백")              # B 의 첫 줄은 A 와 상관없이 바로
+        assert len(out_b) == 1 and f" {CODE_B} " in out_b[0] and " 생략=" not in out_b[0]
+        assert _feed(th, clock, 6, CODE_B, None, source=ol.SOURCE_API) == []   # B 복귀(생략 0)
+        out_a = _feed(th, clock, 60, CODE, "폴백")
+        assert len(out_a) == 1 and _skipped(out_a[0]) == 1      # A 의 생략엔 B 가 안 섞임
+        assert len(th) == 1
+
+    def test_unwatched_code_is_evicted_after_ttl_and_flushed(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        _feed(th, clock, 0, CODE, "폴백")
+        _feed(th, clock, 3, CODE, "폴백")
+        _feed(th, clock, 6, CODE, "폴백")                       # A 생략 2 남긴 채 감시에서 빠짐(매도 등)
+        evicted = []
+        for i in range(3, 134):                                # 그 뒤 B 만 계속 감시(9~399초)
+            for line in _feed(th, clock, i * STEP, CODE_B, "폴백"):
+                if f" {CODE} " in line:
+                    evicted.append((i * STEP, line))
+        assert len(evicted) == 1
+        t_evict, line = evicted[0]
+        assert 6 + ol.QUIET_TICK_STATE_TTL_SEC < t_evict <= 6 + ol.QUIET_TICK_STATE_TTL_SEC + 2 * ol.QUIET_TICK_LOG_INTERVAL_SEC
+        assert line == (f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=정리 출처=data_collector 가격=- 나이=- 수신=- "
+                        f"api소요=- api=- 생략=2")
+        assert len(th) == 1                                    # B 만 남음
+
+    def test_state_size_shrinks_to_watched_codes(self):
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        many = [f"{i:06d}" for i in range(50)]
+        for code in many:                                      # 50종목이 한 번씩 폴백
+            _feed(th, clock, 0, code, "폴백")
+        assert len(th) == 50
+        watched = many[:3]
+        for i in range(1, 140):                                # 그 뒤 3종목만 감시(≈7분)
+            for code in watched:
+                _feed(th, clock, i * STEP, code, "폴백")
+        assert len(th) == len(watched)
+
+    def test_line_count_identity_and_never_more_than_every_tick(self):
+        """«계기 있는 틱 수» = (복귀·정리 아닌 줄) + (생략 합) · 줄 수 ≤ 틱마다 찍을 때(1차)."""
+        rng = random.Random(20261211)
+        clock = _Clock(0.0)
+        th = ol.QuietTickThrottle(clock=clock)
+        codes = [CODE, CODE_B, "035720"]
+        choices = [(None, ol.SOURCE_API), ("폴백", ol.SOURCE_COLLECTOR), ("폴백", ol.SOURCE_CACHE),
+                   ("건너뜀", ol.SOURCE_NONE), ("건너뜀", ol.SOURCE_API), ("나이초과", ol.SOURCE_API)]
+        lines, trigger_ticks, t = [], 0, 0.0
+        for _ in range(3000):
+            t += rng.choice([0.5, 3.0, 3.0, 3.0, 20.0, 90.0])
+            code = rng.choice(codes)
+            trig, src = rng.choice(choices) if rng.random() < 0.6 else (None, ol.SOURCE_API)
+            trigger_ticks += trig is not None
+            lines += _feed(th, clock, t, code, trig, source=src)
+        lines += _feed(th, clock, t + 10_000, "999999", None, source=ol.SOURCE_API)   # 남은 생략 전부 정리
+        assert len(th) == 0
+        counted = sum(1 for ln in lines if _trigger(ln) not in (ol.TRIGGER_RECOVERED, ol.TRIGGER_EVICTED))
+        assert counted + sum(_skipped(ln) for ln in lines) == trigger_ticks
+        assert 0 < len(lines) <= trigger_ticks
+
+
+# ---------------------------------------------------------------------------
+# 줄임 — PositionMonitor 를 거쳐(여러 틱 · 시계 주입)
+# ---------------------------------------------------------------------------
+
+class TestQuietTickThrottleThroughMonitor:
+    async def test_sequence_lines(self, fixed_wall):
+        clock = _Clock(0.0)
+        r = await run_pm_ticks(PositionMonitor, THROTTLE_SEQ, throttle_clock=clock)
+        lines = obs_lines(r["logs"])
+        fb = f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=폴백 출처=data_collector 가격=95,000 나이=40.0s 수신=09:59:20 api소요="
+        assert len(lines) == 5, lines
+        assert lines[0].startswith(fb) and lines[0].endswith("api=error")                      # 0초 첫 줄
+        assert lines[1].startswith(fb) and lines[1].endswith("api=error 생략=19")              # 60초
+        assert lines[2].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=건너뜀 출처=none 가격=- 나이=- 수신=- ")
+        assert lines[2].endswith("api=none 생략=4")                                            # 75초 전이
+        assert lines[3].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=복귀 출처=api 가격=95,000 ")
+        assert lines[3].endswith("api=ok 생략=2")                                              # 84초 복귀
+        assert lines[4].startswith(fb) and lines[4].endswith("api=error")                      # 90초 새 장애
+        # 1차(틱마다 1줄)였다면 계기 있는 틱 30줄 → 5줄 · 합 보존: 4(복귀 아닌 줄) + 25(생략) + 1(아직 남음) = 30
+        assert sum(_skipped(ln) for ln in lines) == 25
+
+    async def test_signal_lines_are_not_throttled(self, fixed_wall):
+        r = await run_pm_ticks(PositionMonitor, ["fallback_stop"] * 5, paper=True, throttle_clock=_Clock(0.0))
+        msgs = [m for _, m in r["logs"]]
+        signals = [i for i, m in enumerate(msgs) if "손절 신호:" in m]
+        obs = obs_lines(r["logs"])
+        assert len(signals) == 5 and len(obs) == 5
+        for i in signals:                                      # 신호 줄마다 바로 뒤 1줄(1:1)
+            assert msgs[i + 1].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=신호 출처=data_collector ")
+
+    async def test_breaker_on_signal_line_but_no_order(self, fixed_wall):
+        r = await run_pm_ticks(PositionMonitor, ["api_ok_stop"] * 2, breaker=True, throttle_clock=_Clock(0.0))
+        assert r["calls"] == GOLDEN_PM_TICK_CALLS["breaker_api_ok_stop_x2"]   # 주문 호출 0(수정 전과 같음)
+        msgs = [m for _, m in r["logs"]]
+        idx = [i for i, m in enumerate(msgs) if m.startswith(ol.PREFIX_PRICE_AGE)]
+        assert len(idx) == 2 and all("계기=신호 출처=api" in msgs[i] for i in idx)
+        for i in idx:                                          # 신호 줄 ≠ 주문 나감 — 바로 뒤가 차단기 스킵 줄
+            assert "손절 신호:" in msgs[i - 1]
+            assert "Circuit Breaker 활성 중 - 매도 스킵" in msgs[i + 1]
+
+    async def test_two_slots_same_code_share_one_throttle_entry(self, fixed_wall):
+        r = await run_pm_ticks(PositionMonitor, ["fallback_hold"] * 21, slots=SLOTS_TWO_SAME,
+                               throttle_clock=_Clock(0.0))
+        obs = obs_lines(r["logs"])
+        # 0초 dt 슬롯 첫 줄 → ma20 슬롯(같은 종목·같은 상태)은 생략 · 60초 dt 슬롯 줄 = 생략 1 + 2×19 = 39
+        assert len(obs) == 2
+        assert " 생략=" not in obs[0] and _skipped(obs[1]) == 39
+
+    async def test_two_slots_same_code_signal_line_per_slot(self, fixed_wall):
+        r = await run_pm_ticks(PositionMonitor, ["api_ok_stop"], slots=SLOTS_TWO_SAME, throttle_clock=_Clock(0.0))
+        assert r["calls"] == GOLDEN_PM_TICK_CALLS["two_slots_api_ok_stop"]
+        assert len([m for m in obs_lines(r["logs"]) if "계기=신호" in m]) == 2
+
+    async def test_two_codes_independent(self, fixed_wall):
+        r = await run_pm_ticks(PositionMonitor, throttle_clock=_Clock(0.0), **PM_TICK_CASES["two_codes"])
+        obs = obs_lines(r["logs"])
+        assert len(obs) == 3
+        assert obs[0].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=폴백 ") and " 생략=" not in obs[0]
+        assert obs[1].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE_B} 계기=건너뜀 ") and " 생략=" not in obs[1]
+        assert obs[2].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=복귀 ") and _skipped(obs[2]) == 3
+
+    async def test_kill_switch_off_zero_lines_and_throttle_untouched(self, monkeypatch, fixed_wall):
+        monkeypatch.setenv(ol.KILL_SWITCH_ENV, "off")
+        seen = []
+        real_lines = ol.QuietTickThrottle.lines
+
+        def spy(self, *a, **k):
+            seen.append(a[0])
+            return real_lines(self, *a, **k)
+
+        monkeypatch.setattr(ol.QuietTickThrottle, "lines", spy)
+        r = await run_pm_ticks(PositionMonitor, THROTTLE_SEQ, throttle_clock=_Clock(0.0))
+        assert obs_lines(r["logs"]) == [] and seen == []
+
+    async def test_default_throttle_is_created_lazily_per_monitor(self, fixed_wall):
+        """시계 주입 없이도(운영 꼴) 첫 줄은 바로 · 같은 순간의 다음 틱은 생략."""
+        r = await run_pm_ticks(PositionMonitor, ["fallback_hold"] * 3)
+        obs = obs_lines(r["logs"])
+        assert len(obs) == 1 and obs[0].startswith(f"{ol.PREFIX_PRICE_AGE} {CODE} 계기=폴백 ")
+
+
+# ---------------------------------------------------------------------------
+# L5 — 관측 시계 = perf_counter
+# ---------------------------------------------------------------------------
+
+class TestObserveClock:
+    def test_mono_now_is_perf_counter(self, monkeypatch):
+        monkeypatch.setattr(ol.time, "perf_counter", lambda: 42.5)
+        assert ol.mono_now() == 42.5
+
+    async def test_api_seconds_measured_with_perf_counter(self, monkeypatch):
+        clock = _Clock(1000.0)
+        monkeypatch.setattr(pm_mod.time, "perf_counter", clock)   # 이 시험 동안만(asyncio 시계는 monotonic)
+
+        class Intraday:
+            def get_current_price_for_sell(self, code):
+                clock.t += 0.123                                  # 1단 조회가 0.123초 걸림
+                return {"stock_code": code, "current_price": 95_000.0}
+
+        mon = PositionMonitor(Mock(), Mock(), Intraday(), Mock())
+        mon.logger = CapLogger()
+        assert await mon._get_current_price(CODE) == 95_000.0
+        assert mon._observe_price_notes[CODE]["api_sec"] == pytest.approx(0.123)
+
+
+# ---------------------------------------------------------------------------
+# L9 — 관측 코드는 BaseException(CancelledError·KeyboardInterrupt·SystemExit)을 삼키지 않는다
+# ---------------------------------------------------------------------------
+
+def _raiser(exc_type):
+    def _r(*_a, **_k):
+        raise exc_type()
+    return _r
+
+
+def _om_for_direct_call():
+    config = Mock()
+    config.paper_trading = False
+    om = OrderManager(config=config, broker=None, telegram_integration=None, db_manager=None)
+    om.logger = CapLogger()
+    return om
+
+
+BASE_EXCS = [asyncio.CancelledError, KeyboardInterrupt, SystemExit]
+
+
+class TestBaseExceptionsPropagate:
+    @pytest.mark.parametrize("exc", BASE_EXCS)
+    def test_position_monitor_observe_methods(self, monkeypatch, exc):
+        mon = PositionMonitor(Mock(), Mock(), Mock(), Mock())
+        mon.logger = CapLogger()
+        ts = SimpleNamespace(stock_code=CODE)
+        mon._observe_note_price(CODE, 95_000.0, ol.SOURCE_COLLECTOR, "none", 0.01, None)   # 정상 메모 하나
+        monkeypatch.setattr(ol, "is_enabled", _raiser(exc))
+        with pytest.raises(exc):
+            mon._observe_note_price(CODE, 95_000.0, ol.SOURCE_API, "ok", 0.01, None)
+        with pytest.raises(exc):
+            mon._observe_price_signal(ts, "손절")
+        with pytest.raises(exc):
+            mon._observe_price_quiet_tick(ts, 0.0)
+        assert [m for _, m in mon.logger.lines if m.startswith("[관측] 기록 실패")] == []
+
+    @pytest.mark.parametrize("exc", BASE_EXCS)
+    def test_throttle_exception_propagates_from_quiet_tick(self, monkeypatch, exc):
+        mon = PositionMonitor(Mock(), Mock(), Mock(), Mock())
+        mon.logger = CapLogger()
+        mon._observe_note_price(CODE, 95_000.0, ol.SOURCE_COLLECTOR, "none", 0.01, None)
+        monkeypatch.setattr(ol.QuietTickThrottle, "lines", _raiser(exc))
+        with pytest.raises(exc):
+            mon._observe_price_quiet_tick(SimpleNamespace(stock_code=CODE), 0.0)
+
+    @pytest.mark.parametrize("exc", BASE_EXCS)
+    def test_order_monitor_observe_methods(self, monkeypatch, exc):
+        om = _om_for_direct_call()
+        try:
+            order = Order(order_id=ODNO, stock_code="002320", order_type=OrderType.SELL, price=0.0, quantity=QTY,
+                          timestamp=OM_ORDERED, status=OrderStatus.PENDING, remaining_quantity=QTY)
+            monkeypatch.setattr(ol, "is_enabled", _raiser(exc))
+            with pytest.raises(exc):
+                om._observe_order_status(ODNO, order, _om_row("rejected", "sell"), 0, False)
+            with pytest.raises(exc):
+                om._observe_fill_timing(ODNO, order, _om_row("filled", "sell"))
+        finally:
+            om.cleanup()
+
+    async def test_cancelled_error_propagates_through_sell_check_tick(self, monkeypatch):
+        monkeypatch.setattr(ol.QuietTickThrottle, "lines", _raiser(asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await run_pm_ticks(PositionMonitor, ["fallback_hold"])
+
+    async def test_cancelled_error_propagates_from_price_note(self, monkeypatch):
+        monkeypatch.setattr(ol, "is_enabled", _raiser(asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await run_pm_scenario(PositionMonitor, "api_ok_stop")
+
+    async def test_cancelled_error_propagates_from_signal_line(self, monkeypatch):
+        """메모는 정상 · 신호 줄(_execute_sell 맨 앞)에서 CancelledError → 삼키지 않고 밖으로(주문 전)."""
+        monkeypatch.setattr(ol, "price_age_line", _raiser(asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await run_pm_scenario(PositionMonitor, "api_ok_stop")
+
+    async def test_cancelled_error_propagates_through_order_status_check(self, monkeypatch):
+        monkeypatch.setattr(ol, "is_enabled", _raiser(asyncio.CancelledError))
+        with pytest.raises(asyncio.CancelledError):
+            await run_om_scenario(OrderManager, "sell_pending_then_filled")

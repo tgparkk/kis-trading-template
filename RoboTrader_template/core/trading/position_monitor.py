@@ -192,12 +192,12 @@ class PositionMonitor:
                 if not self.decision_engine:
                     continue
 
-                obs_tick_start = time.monotonic()  # [관측-가격나이] 이 틱의 기록만 보게 하는 표식(로그 전용)
+                obs_tick_start = time.perf_counter()  # [관측-가격나이] 이 틱의 기록만 보게 하는 표식(로그 전용)
                 try:
                     await self._analyze_sell_for_stock(trading_stock)
                 except Exception as e:
                     self.logger.error(f"{trading_stock.stock_code} 매도 판단 오류: {e}")
-                # [관측-가격나이] 신호 없는 틱 — 폴백·건너뜀·나이 문턱 초과일 때만 1줄(판정 불변 · 예외 삼킴)
+                # [관측-가격나이] 신호 없는 틱 — 폴백·건너뜀·나이 문턱 초과 · 종목당 60초 1줄+생략(판정 불변 · 예외 삼킴)
                 self._observe_price_quiet_tick(trading_stock, obs_tick_start)
 
         except Exception as e:
@@ -395,7 +395,7 @@ class PositionMonitor:
         obs_source = None        # 판정에 넘기는 값이 나온 단(api/cache/data_collector)
         obs_api = 'none'         # 1단 결과: ok / none / error
         obs_carrier = None       # 2·3단 값의 수신 시각을 들고 있는 객체(캐시 dict · 수집기 Stock)
-        obs_t0 = time.monotonic()
+        obs_t0 = time.perf_counter()
 
         # 1. API 직접 호출 (최신 가격, 손익절 판단에 가장 정확)
         try:
@@ -407,7 +407,7 @@ class PositionMonitor:
         except Exception as api_err:
             obs_api = 'error'
             self.logger.warning(f"{stock_code} 현재가 API 조회 실패: {api_err}")
-        obs_api_sec = time.monotonic() - obs_t0
+        obs_api_sec = time.perf_counter() - obs_t0
         if current_price is not None:
             obs_source, obs_api = observe_lines.SOURCE_API, 'ok'
 
@@ -494,7 +494,9 @@ class PositionMonitor:
             observe_lines.warn_once(self, '가격나이 신호 줄', e)
 
     def _observe_price_quiet_tick(self, trading_stock: TradingStock, tick_start_mono: float) -> None:
-        """신호 없는 틱 — 폴백·판정 건너뜀·나이 문턱 초과일 때만 1줄. 이 틱에 적힌 메모만 본다."""
+        """신호 없는 틱 — 폴백·판정 건너뜀·나이 문턱 초과일 때 줄. 이 틱에 적힌 메모만 본다.
+        줄임(종목당 첫 줄 바로 · 그 뒤 60초 1줄 + `생략=N` · 전이 즉시 · 정상 복귀 때 남은 생략 털기)은
+        `observe_lines.QuietTickThrottle` 이 정한다 — 계기 없는 틱도 넘겨야 «복귀» 를 안다."""
         try:
             if not observe_lines.is_enabled():
                 return
@@ -504,11 +506,12 @@ class PositionMonitor:
                 return
             age = self._observe_price_age_sec(note)
             trigger = observe_lines.quiet_tick_trigger(note['source'], note['price'], age)
-            if trigger is None:
-                return
-            self.logger.info(observe_lines.price_age_line(
-                code, trigger, note['source'], note['price'], age,
-                note['received_wall'], note['api_sec'], note['api']))
+            throttle = getattr(self, '_observe_quiet_throttle', None)
+            if throttle is None:
+                throttle = self._observe_quiet_throttle = observe_lines.QuietTickThrottle()
+            for line in throttle.lines(code, trigger, note['source'], note['price'], age,
+                                       note['received_wall'], note['api_sec'], note['api']):
+                self.logger.info(line)
         except Exception as e:
             observe_lines.warn_once(self, '가격나이 틱 줄', e)
 
