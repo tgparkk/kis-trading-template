@@ -27,7 +27,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio scipy scikit-learn pyarrow
+          # pytest 9.1 부터 caplog.at_level(logger=...) 테스트에서 로그가 두 번 잡혀 16개 실패 (9.0.2 는 통과 · 실측)
+          pip install "pytest<9.1" pytest-asyncio scipy scikit-learn pyarrow
 
       - name: Run tests
         working-directory: RoboTrader_template

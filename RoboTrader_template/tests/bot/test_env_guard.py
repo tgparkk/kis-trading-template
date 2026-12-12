@@ -27,12 +27,14 @@ def test_wrong_venv_reported(monkeypatch, tmp_path):
 # 2. correct venv + FDR >= 0.9.202 → empty list
 # ---------------------------------------------------------------------------
 
-def test_correct_env_no_problems():
+def test_correct_env_no_problems(monkeypatch, tmp_path):
     """sys.prefix == project_root/venv AND FDR >= 0.9.202 => no problems."""
-    # os.path.dirname(sys.prefix) + '/venv' reconstructs sys.prefix exactly
-    project_root = os.path.dirname(sys.prefix)
+    # sys.prefix is faked so the real interpreter's folder name does not matter;
+    # the installed FDR version is still checked for real.
+    project_root = tmp_path / "my_project"
+    monkeypatch.setattr(sys, "prefix", str(project_root / "venv"))
     from bot.env_guard import check_environment
-    problems = check_environment(project_root)
+    problems = check_environment(str(project_root))
     assert problems == [], f"Unexpected problems: {problems}"
 
 

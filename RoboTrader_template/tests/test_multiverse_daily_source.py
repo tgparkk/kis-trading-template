@@ -22,12 +22,16 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts import book_param_multiverse as bpm  # noqa: E402
 from scripts import book_portfolio_multiverse as bpf  # noqa: E402
+
+pytestmark = pytest.mark.db
 
 
 # --- 일봉 = kis_template ---

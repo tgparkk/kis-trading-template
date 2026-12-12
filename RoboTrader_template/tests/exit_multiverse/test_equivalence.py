@@ -4,6 +4,8 @@ import pandas as pd
 import pytest
 from scripts.exit_multiverse import data_loader, signals, adapters, portfolio_sim
 
+pytestmark = pytest.mark.db
+
 
 @pytest.mark.slow
 def test_minervini_single_stock_trade_count_matches_legacy():

@@ -72,6 +72,7 @@ EXPECTED_COLUMNS = {"datetime", "open", "high", "low", "close", "volume", "amoun
 class TestGetMinutePrices:
     """PriceRepository.get_minute_prices 단위 테스트"""
 
+    @pytest.mark.db
     def test_삼성전자_1일치_조회(self):
         """005930 한 거래일 조회 → 행 수 > 100, 필수 컬럼 포함"""
         from db.repositories.price import PriceRepository
@@ -107,6 +108,7 @@ class TestGetMinutePrices:
         assert isinstance(df, pd.DataFrame)
         assert df.empty, "존재하지 않는 종목은 빈 DataFrame이어야 함"
 
+    @pytest.mark.db
     def test_datetime_컬럼_타입(self):
         """datetime 컬럼이 pandas datetime 타입인지 확인"""
         from db.repositories.price import PriceRepository
@@ -126,6 +128,7 @@ class TestGetMinutePrices:
 class TestGetMinutePricesBulk:
     """PriceRepository.get_minute_prices_bulk 단위 테스트"""
 
+    @pytest.mark.db
     def test_5종목_일괄_조회(self):
         """5종목 한 날짜 → dict 5개 키 모두 존재"""
         from db.repositories.price import PriceRepository
@@ -152,6 +155,7 @@ class TestGetMinutePricesBulk:
 
         assert result == {}
 
+    @pytest.mark.db
     def test_존재하지않는_종목_포함(self):
         """존재하지 않는 종목 포함 시 해당 종목은 빈 DataFrame"""
         from db.repositories.price import PriceRepository
@@ -261,6 +265,7 @@ class TestMinuteCache:
 class TestUnifiedLoaderLoadMinuteData:
     """UnifiedDataLoader.load_minute_data 통합 테스트"""
 
+    @pytest.mark.db
     def test_실DB_데이터_반환(self):
         """load_minute_data('005930', '20260515') → DataFrame 반환"""
         from utils.unified_data_loader import UnifiedDataLoader
@@ -284,6 +289,7 @@ class TestUnifiedLoaderLoadMinuteData:
         result = loader.load_minute_data("XXXXX", TRADE_DATE)
         assert result is None
 
+    @pytest.mark.db
     def test_캐시_두번째_호출_메모리hit(self):
         """같은 종목 두 번 호출 → 두 번째는 메모리 캐시에서"""
         from utils.unified_data_loader import UnifiedDataLoader, _minute_cache
@@ -306,6 +312,7 @@ class TestUnifiedLoaderLoadMinuteData:
 # 5. slow 마커 — 대용량 조회 성능
 # ═══════════════════════════════════════════════════════════════════════════════
 
+@pytest.mark.db
 @pytest.mark.slow
 def test_minute_prices_bulk_100종목_30초이내():
     """100종목 1일치 bulk 조회가 30초 이내에 완료되어야 함"""

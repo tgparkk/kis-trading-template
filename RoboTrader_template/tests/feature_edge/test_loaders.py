@@ -10,6 +10,7 @@ def test_loader_functions_exist():
     assert hasattr(loaders, "load_index_df")
 
 
+@pytest.mark.db
 @pytest.mark.integration
 def test_load_universe_returns_codes():
     codes = loaders.load_universe("2026-06-12")

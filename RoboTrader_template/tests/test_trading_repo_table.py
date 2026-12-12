@@ -5,6 +5,7 @@ def test_default_table_backward_compat():
     repo = TradingRepository()
     assert repo._real_table == "real_trading_records"
 
+@pytest.mark.db
 def test_custom_table_name():
     repo = TradingRepository(real_table_name="real_trading_rs_leader")
     assert repo._real_table == "real_trading_rs_leader"
@@ -28,6 +29,7 @@ def test_ensure_real_table_failure_raises(monkeypatch):
         trmod.TradingRepository(real_table_name="real_trading_failtest")
 
 
+@pytest.mark.db
 def test_queries_use_custom_table(monkeypatch):
     captured = []
     class FakeCursor:
