@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pandas as pd
 import pytest
+from tests._log_capture import caplog_attached
 
 from core.models import StockState, TradingStock
 
@@ -73,12 +74,8 @@ def analyzer_factory(monkeypatch):
 
 
 async def _call(analyzer, caplog, strategy_name=DT_KEY):
-    analyzer.logger._logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=analyzer.logger._logger.name):
-            return await analyzer.analyze_buy_decision(_stock(), strategy_name=strategy_name)
-    finally:
-        analyzer.logger._logger.propagate = False
+    with caplog_attached(caplog, analyzer.logger._logger, logging.DEBUG):
+        return await analyzer.analyze_buy_decision(_stock(), strategy_name=strategy_name)
 
 
 def _shadow_lines(caplog):

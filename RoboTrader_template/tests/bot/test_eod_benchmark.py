@@ -14,6 +14,7 @@ import datetime as dt
 import types
 
 import pytest
+from tests._log_capture import caplog_attached
 
 import bot.eod_benchmark as bm
 import bot.system_monitor as sm
@@ -370,12 +371,8 @@ def test_row_count_mismatch_is_diagnosable(monkeypatch, caplog):
     import logging
 
     _patch_conn(monkeypatch, {_PREV: [10.0] * 8, _TODAY: [10.0] * 7})
-    bm.logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=bm.logger.name):
-            assert bm.fetch_equity_ledger_day_return(_TODAY, 8) is None
-    finally:
-        bm.logger.propagate = False
+    with caplog_attached(caplog, bm.logger, logging.DEBUG):
+        assert bm.fetch_equity_ledger_day_return(_TODAY, 8) is None
 
     msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
     hit = [m for m in msgs if "행수 불일치" in m]

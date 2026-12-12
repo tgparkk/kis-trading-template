@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pandas as pd
 import pytest
+from tests._log_capture import caplog_attached
 
 KST = timezone(timedelta(hours=9))
 
@@ -64,12 +65,8 @@ class _Clock:
 
 async def _decide(analyzer, caplog, reason, buy_signal=False):
     analyzer.bot = _bot(buy_signal, reason)
-    analyzer.logger._logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=analyzer.logger._logger.name):
-            await analyzer.analyze_buy_decision(_stock(), available_funds=1_000_000)
-    finally:
-        analyzer.logger._logger.propagate = False
+    with caplog_attached(caplog, analyzer.logger._logger, logging.DEBUG):
+        await analyzer.analyze_buy_decision(_stock(), available_funds=1_000_000)
 
 
 def _analyzer():

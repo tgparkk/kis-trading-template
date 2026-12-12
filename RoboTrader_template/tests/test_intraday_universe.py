@@ -387,6 +387,7 @@ class TestTopNLimit:
 
 # ── 실 DB 통합 테스트 ────────────────────────────────────────────────────────
 
+@pytest.mark.db  # 실 DB 필요
 @pytest.mark.slow
 def test_real_db_20260515():
     """실 DB 1일치 universe 추출 — 50+ 종목 기대"""

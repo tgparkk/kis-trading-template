@@ -1,0 +1,11 @@
+# 테스트·CI 전용 의존성. 라이브 봇(run_robotrader.bat)은 requirements.txt 만 설치한다.
+-r requirements.txt
+
+# 연구/백테스트 코드(tests 가 import)에서 쓰는 패키지
+scipy
+scikit-learn
+pyarrow
+
+# 테스트 러너
+pytest
+pytest-asyncio

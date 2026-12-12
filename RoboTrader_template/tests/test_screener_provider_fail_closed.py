@@ -94,21 +94,29 @@ class TestCaptureDeviceIsItselfAGuard:
             "캡처 장치가 죽었다 — 이 파일의 「ERROR 0건」 단언은 전부 무의미해진다"
         )
 
-    def test_caplog_goes_blind_once_selector_constructed(self, cap, caplog):
-        """대칭 단언 — 같은 레코드를 우리 장치는 «보고» caplog 는 «못 본다».
+    def test_caplog_visibility_depends_on_attach_timing(self, cap, caplog):
+        """대칭 단언 — 우리 장치는 «항상 보고», caplog 는 «조건부로만» 본다.
 
-        피시험체를 만든 뒤에는 `propagate=False` 라 caplog 가 눈이 먼다.
-        ⇒ 이 경로를 caplog 로 검증하려 들면 「ERROR 없다」가 공짜로 참이 된다.
+        피시험체를 만든 뒤에는 `propagate=False` 라 root 의 caplog 로 레코드가 안 간다.
+        pytest 9+ 는 테스트 단계 시작 시점에 «이미 존재하던» non-propagating 로거에
+        caplog 핸들러를 직접 붙이므로, 그 경우에만 caplog 가 본다 — 즉 caplog 의
+        가시성은 «로거가 이전 테스트에서 이미 만들어졌는가»(실행 순서)에 달렸다.
+        ⇒ 이 경로를 caplog 로 검증하려 들면 「ERROR 없다」가 조건부로 공짜 참이 된다.
 
-        이 테스트가 «실패»하면 `propagate=False` 전제가 풀린 것이므로
-        이 파일의 캡처 전략을 재검토해야 한다.
+        이 테스트가 «실패»하면 `propagate=False` 전제(또는 pytest 의 부착 규칙)가
+        바뀐 것이므로 이 파일의 캡처 전략을 재검토해야 한다.
         """
         _make_selector()
+        selector_logger = logging.getLogger(SELECTOR_LOGGER)
         with caplog.at_level(logging.ERROR):
-            logging.getLogger(SELECTOR_LOGGER).error("PROBE-CAPLOG")
+            selector_logger.error("PROBE-CAPLOG")
 
+        assert selector_logger.propagate is False, "propagate=False 전제가 풀렸다 — 재검토"
         assert "PROBE-CAPLOG" in cap.messages(logging.ERROR), "우리 장치는 봐야 한다"
-        assert "PROBE-CAPLOG" not in caplog.text, "caplog 가 보였다 — 전제 재검토"
+        caplog_directly_attached = caplog.handler in selector_logger.handlers
+        assert ("PROBE-CAPLOG" in caplog.text) == caplog_directly_attached, (
+            "caplog 가시성이 «직접 부착 여부»와 어긋났다 — 전제 재검토"
+        )
 
 
 # ────────────────────────────────────────────────────────────────────────

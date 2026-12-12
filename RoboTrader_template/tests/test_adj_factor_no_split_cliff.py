@@ -15,6 +15,8 @@ os.environ.setdefault("TIMESCALE_DB", "kis_template")
 
 import pytest
 
+pytestmark = pytest.mark.db  # 실 DB(kis_template @ localhost:5433) 필요 — 기본 제외
+
 # 5:1 분할(2021-04-15) 이력이 있는 카카오. 분할창을 감싸는 윈도우.
 SPLIT_STOCK = "035720"
 START = "2021-01-12"

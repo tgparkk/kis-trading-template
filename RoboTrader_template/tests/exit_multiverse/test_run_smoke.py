@@ -2,6 +2,8 @@ import pytest
 from pathlib import Path
 from scripts.exit_multiverse import run
 
+pytestmark = pytest.mark.db  # 실 DB(kis_template @ localhost:5433) 필요 — 기본 제외
+
 
 @pytest.mark.slow
 def test_run_one_ma5_smoke(tmp_path):

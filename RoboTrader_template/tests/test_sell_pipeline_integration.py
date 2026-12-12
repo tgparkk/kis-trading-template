@@ -27,6 +27,8 @@ from unittest.mock import patch, MagicMock, Mock, PropertyMock
 
 import pytest
 
+from tests._log_capture import caplog_attached
+
 # Ensure project root is on sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -670,10 +672,6 @@ class TestFundManagerSync:
 
         fm = FundManager(initial_funds=100_000_000, max_position_count=20)
 
-        # Enable propagation so caplog can capture log records
-        # (setup_logger sets propagate=False by default)
-        fm.logger.propagate = True
-
         # Add 20 positions (max)
         for i in range(20):
             stock_code = f'{i:06d}'
@@ -682,7 +680,8 @@ class TestFundManagerSync:
         assert len(fm.current_position_codes) == 20
 
         # 21st position check should fail
-        with caplog.at_level(logging.WARNING, logger=fm.logger.name):
+        # setup_logger sets propagate=False — attach caplog's handler directly
+        with caplog_attached(caplog, fm.logger, logging.WARNING):
             can_add = fm.can_add_position('999999')
 
         assert can_add is False
@@ -692,9 +691,6 @@ class TestFundManagerSync:
         assert len(warning_records) > 0, "Expected at least one WARNING log"
         # Check that the warning references the counts
         assert any("20" in r.message for r in warning_records)
-
-        # Restore propagate to avoid side effects
-        fm.logger.propagate = False
 
     def test_fund_manager_release_and_readd(self):
         """Release investment and re-add position correctly updates funds."""

@@ -8,6 +8,7 @@ def test_functions_exist():
     assert hasattr(L, "covered_stock_dates")
 
 
+@pytest.mark.db  # 실 DB 필요
 @pytest.mark.integration
 def test_load_intraday_real(monkeypatch):
     """실 DB 조회 — **라이브 env 없이** 돌아야 한다.

@@ -11,9 +11,8 @@
 올라가야 하는 사유는 INFO 로 잡히고, 고빈도 사유와 매수 성공은 잡히지 않는다.
 
 ⚠️ caplog 함정: ``utils.logger.setup_logger`` 가 ``propagate=False`` 를 건다(로거는
-   analyzer **생성 시점**에 만들어진다). 기존 관례
-   (tests/test_bot_trading_analyzer.py:430)대로 대상 로거의 propagate 를 한시적으로
-   켜서 잡는다.
+   analyzer **생성 시점**에 만들어진다). ``tests/_log_capture.caplog_attached`` 로
+   caplog 핸들러를 대상 로거에 «정확히 한 번» 붙여 잡는다(pytest 9 중복 캡처 방지).
 """
 
 import logging
@@ -22,6 +21,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pandas as pd
 import pytest
+from tests._log_capture import caplog_attached
 
 KST = timezone(timedelta(hours=9))
 
@@ -97,14 +97,10 @@ async def _run(buy_signal, buy_reason, caplog):
     stock.is_buy_cooldown_active = Mock(return_value=False)
     stock.set_buy_time = Mock()
 
-    # 로거는 __init__ 에서 만들어진다 — propagate 조작은 «생성 뒤»여야 그 인스턴스에 걸린다.
+    # 로거는 __init__ 에서 만들어진다 — 핸들러 부착은 «생성 뒤»여야 그 인스턴스에 걸린다.
     analyzer = TradingAnalyzer(bot)
-    analyzer.logger._logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=analyzer.logger._logger.name):
-            await analyzer.analyze_buy_decision(stock, available_funds=1_000_000)
-    finally:
-        analyzer.logger._logger.propagate = False
+    with caplog_attached(caplog, analyzer.logger._logger, logging.DEBUG):
+        await analyzer.analyze_buy_decision(stock, available_funds=1_000_000)
     return list(caplog.records)
 
 
@@ -188,17 +184,13 @@ async def _run_many(reasons, caplog, stock_codes=None, analyzer=None):
     codes = stock_codes or ["005930"] * len(reasons)
     if analyzer is None:
         analyzer = TradingAnalyzer(_make_bot(False, reasons[0]))
-    analyzer.logger._logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=analyzer.logger._logger.name):
-            for reason, code in zip(reasons, codes):
-                bot = _make_bot(False, reason)
-                analyzer.bot = bot
-                stock = _make_trading_stock(code)
-                stock.is_buy_cooldown_active = Mock(return_value=False)
-                await analyzer.analyze_buy_decision(stock, available_funds=1_000_000)
-    finally:
-        analyzer.logger._logger.propagate = False
+    with caplog_attached(caplog, analyzer.logger._logger, logging.DEBUG):
+        for reason, code in zip(reasons, codes):
+            bot = _make_bot(False, reason)
+            analyzer.bot = bot
+            stock = _make_trading_stock(code)
+            stock.is_buy_cooldown_active = Mock(return_value=False)
+            await analyzer.analyze_buy_decision(stock, available_funds=1_000_000)
     return analyzer, list(caplog.records)
 
 

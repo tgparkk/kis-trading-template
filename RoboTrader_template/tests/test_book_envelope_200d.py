@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_evaluate_entry_matches_backtest_rule():
     """evaluate_entry 는 백테스트 rule_envelope_200d_high 와 1:1 동등(실제 quant 일봉)."""
     from db.quant_daily_reader import QuantDailyReader

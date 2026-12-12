@@ -2,6 +2,8 @@ import pandas as pd
 import pytest
 from scripts.exit_multiverse import data_loader
 
+pytestmark = pytest.mark.db  # 실 DB(kis_template @ localhost:5433) 필요 — 기본 제외
+
 _START = "2024-01-01"
 _END = "2024-12-31"
 

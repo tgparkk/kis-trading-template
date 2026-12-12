@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pandas as pd
 import pytest
+from tests._log_capture import caplog_attached
 
 from core.models import Position, StockState, TradingStock
 from core.trading.stock_state_manager import StockStateManager
@@ -80,14 +81,10 @@ def _run_buy(other_slots, own_slot, strategy_name=DT_KEY):
 
 
 async def _buy_capturing(analyzer, stock, caplog, **kw):
-    """setup_logger 가 propagate=False 라 caplog 가 못 본다 — 한시적으로 켠다
-    (tests/bot/test_buy_rejection_visibility.py 와 같은 방식)."""
-    analyzer.logger._logger.propagate = True
-    try:
-        with caplog.at_level(logging.DEBUG, logger=analyzer.logger._logger.name):
-            return await analyzer.analyze_buy_decision(stock, **kw)
-    finally:
-        analyzer.logger._logger.propagate = False
+    """setup_logger 가 propagate=False 라 caplog 가 못 본다 — 핸들러를 직접 붙인다
+    (tests/_log_capture.caplog_attached)."""
+    with caplog_attached(caplog, analyzer.logger._logger, logging.DEBUG):
+        return await analyzer.analyze_buy_decision(stock, **kw)
 
 
 # ---------------------------------------------------------------------------

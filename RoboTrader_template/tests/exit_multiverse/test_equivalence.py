@@ -4,6 +4,8 @@ import pandas as pd
 import pytest
 from scripts.exit_multiverse import data_loader, signals, adapters, portfolio_sim
 
+pytestmark = pytest.mark.db  # 실 DB(kis_template @ localhost:5433) 필요 — 기본 제외
+
 
 @pytest.mark.slow
 def test_minervini_single_stock_trade_count_matches_legacy():

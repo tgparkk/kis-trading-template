@@ -27,10 +27,13 @@ def test_wrong_venv_reported(monkeypatch, tmp_path):
 # 2. correct venv + FDR >= 0.9.202 → empty list
 # ---------------------------------------------------------------------------
 
-def test_correct_env_no_problems():
+def test_correct_env_no_problems(monkeypatch, tmp_path):
     """sys.prefix == project_root/venv AND FDR >= 0.9.202 => no problems."""
-    # os.path.dirname(sys.prefix) + '/venv' reconstructs sys.prefix exactly
-    project_root = os.path.dirname(sys.prefix)
+    # 실행 환경의 실제 venv 이름(CI 는 venv 없이 hostedtoolcache)에 의존하지 않도록
+    # sys.prefix 를 «project_root/venv» 로 고정한다.
+    project_root = tmp_path / "my_project"
+    monkeypatch.setattr(sys, "prefix", str(project_root / "venv"))
+    monkeypatch.setattr(FinanceDataReader, "__version__", "0.9.202")
     from bot.env_guard import check_environment
     problems = check_environment(project_root)
     assert problems == [], f"Unexpected problems: {problems}"

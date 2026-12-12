@@ -8,6 +8,7 @@ TradingAnalyzer 유닛 테스트
 
 import logging
 import pytest
+from tests._log_capture import caplog_attached
 import pandas as pd
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, AsyncMock, patch, MagicMock
@@ -427,15 +428,9 @@ class TestAnalyzeSellDecision:
         bot.decision_engine.analyze_sell_decision.return_value = (True, "손절")
         bot.decision_engine.execute_virtual_sell.return_value = False
         analyzer = _make_analyzer(bot)
-        # setup_logger()는 propagate=False로 설정한다 — caplog가 캡처하려면
-        # 켜야 한다 (test_sell_pipeline_integration.py의 기존 관례)
-        analyzer.logger._logger.propagate = True
-
-        try:
-            with caplog.at_level(logging.INFO, logger=analyzer.logger._logger.name):
-                await analyzer.analyze_sell_decision(stock)
-        finally:
-            analyzer.logger._logger.propagate = False
+        # setup_logger()는 propagate=False로 설정한다 — caplog 핸들러를 직접 붙여 캡처
+        with caplog_attached(caplog, analyzer.logger._logger, logging.INFO):
+            await analyzer.analyze_sell_decision(stock)
 
         messages = [r.message for r in caplog.records]
         assert not any("가상 매도 완료 처리" in m for m in messages), (
@@ -458,13 +453,8 @@ class TestAnalyzeSellDecision:
         bot.decision_engine.analyze_sell_decision.return_value = (True, "손절")
         bot.decision_engine.execute_virtual_sell.return_value = True
         analyzer = _make_analyzer(bot)
-        analyzer.logger._logger.propagate = True
-
-        try:
-            with caplog.at_level(logging.INFO, logger=analyzer.logger._logger.name):
-                await analyzer.analyze_sell_decision(stock)
-        finally:
-            analyzer.logger._logger.propagate = False
+        with caplog_attached(caplog, analyzer.logger._logger, logging.INFO):
+            await analyzer.analyze_sell_decision(stock)
 
         messages = [r.message for r in caplog.records]
         assert any("가상 매도 완료 처리" in m for m in messages), (

@@ -176,6 +176,7 @@ def test_retired_switch_symbols_are_gone_from_constants():
 # 2) pit_reader — 우회 지점 제거 (별도 env TIMESCALE_QUANT_DB 폐지)
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_pit_reader_daily_conn_targets_kis_template():
     """pit_reader 일봉 연결은 resolver 를 경유해 kis_template 에 붙는다.
 
@@ -188,6 +189,7 @@ def test_pit_reader_daily_conn_targets_kis_template():
             assert cur.fetchone()[0] == "kis_template"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_pit_reader_daily_conn_ignores_retired_legacy_switch(monkeypatch):
     """[계약 반전] 폐지 env 를 넣어도 pit_reader 일봉은 kis_template 에 붙는다.
 
@@ -217,6 +219,7 @@ def test_pit_reader_has_no_separate_quant_db_env():
 # 3) 재무 = kis_template (2026-08-16 이관으로 예외 해소)
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_financial_conn_defaults_to_kis_template():
     """재무 경로도 kis_template 을 본다 (2026-08-16 이관 후).
 
@@ -230,6 +233,7 @@ def test_financial_conn_defaults_to_kis_template():
             assert cur.fetchone()[0] == "kis_template"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_financial_conn_unaffected_by_data_source_flag(monkeypatch):
     """재무는 가격 경로와 **비결합**이다 — 폐지된 KIS_DATA_SOURCE 에도 무반응.
 
@@ -255,6 +259,7 @@ def test_financial_db_env_override_still_exists():
     assert "QUANT_FINANCIAL_DB" in src.read_text(encoding="utf-8")
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_read_financial_ratio_still_works():
     """재무 읽기가 실제로 동작한다(이관 누락이면 relation 없음 에러)."""
     from multiverse.data import pit_reader
@@ -263,6 +268,7 @@ def test_read_financial_ratio_still_works():
     assert "roe" in out
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_read_financial_ratio_works_inside_backtest_session():
     """backtest_session(일봉 재사용 연결) 안에서도 재무 읽기가 동작한다.
 
@@ -287,6 +293,7 @@ def test_read_financial_ratio_works_inside_backtest_session():
 #      ⇒ 곱한 시계열은 분할일에 -78.5% 가짜 폭락. raw 는 +7.6%(정상).
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_read_daily_does_not_multiply_adj_factor_on_split():
     """카카오 5:1 분할(2021-04-15) 구간에 가짜 절벽이 없어야 한다.
 
@@ -303,6 +310,7 @@ def test_read_daily_does_not_multiply_adj_factor_on_split():
     )
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_read_daily_returns_raw_adjusted_close_values():
     """반환 close 가 DB 의 raw close 와 동일해야 한다(어떤 배율도 곱하지 않음).
 
@@ -330,6 +338,7 @@ def test_pit_reader_source_has_no_adj_factor_multiplication():
     )
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_read_open_does_not_multiply_adj_factor():
     """read_open 도 동일 규약 — 시가가 raw 여야 한다.
 
@@ -354,6 +363,7 @@ def test_read_open_does_not_multiply_adj_factor():
 #    → 곱하지 않으므로 NaN 전파 자체가 발생하지 않아야 한다.
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_null_adj_factor_rows_do_not_produce_nan():
     """adj_factor 가 NULL 인 종목도 OHLC 에 NaN 이 섞이지 않는다."""
     from multiverse.data import pit_reader
@@ -364,6 +374,7 @@ def test_null_adj_factor_rows_do_not_produce_nan():
         assert df[col].notna().all(), f"{col} 에 NaN 전파 — NULL adj_factor 방어 실패"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_load_daily_adj_null_adj_factor_no_nan():
     """멀티버스 일봉 로더도 NULL adj_factor 행에서 NaN 이 없어야 한다.
 
@@ -383,6 +394,7 @@ def test_load_daily_adj_null_adj_factor_no_nan():
 # 6) 나머지 우회 지점 — calendar_tom / portfolio_engine / env 수렴
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_calendar_tom_reads_kis_template_by_default():
     """lib/signals/calendar_tom 은 daily_prices 를 읽으므로 일봉 resolver 를 따른다.
 
@@ -397,6 +409,7 @@ def test_calendar_tom_reads_kis_template_by_default():
     )
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_calendar_tom_ignores_retired_legacy_switch(monkeypatch):
     """[계약 반전] 폐지 env 를 넣어도 calendar_tom 은 kis_template 을 읽는다.
 
@@ -433,6 +446,7 @@ def test_portfolio_engine_uses_pit_reader_daily_conn():
 #    두 DB 의 컬럼 집합은 동일(stock_code/event_type/event_date/end_date/meta).
 # ===========================================================================
 
+@pytest.mark.db  # 실 DB 필요
 def test_corp_events_conn_targets_kis_template():
     """corp_events 연결은 resolver 를 경유해 kis_template 에 붙는다."""
     from multiverse.data import corp_events
@@ -442,6 +456,7 @@ def test_corp_events_conn_targets_kis_template():
             assert cur.fetchone()[0] == "kis_template"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_corp_events_conn_ignores_retired_legacy_switch(monkeypatch):
     """[계약 반전] 폐지 env 를 넣어도 이벤트 연결은 kis_template 이다.
 
@@ -456,6 +471,7 @@ def test_corp_events_conn_ignores_retired_legacy_switch(monkeypatch):
             assert cur.fetchone()[0] == "kis_template"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_corp_events_conn_resolves_db_at_call_time(monkeypatch):
     """DB명은 **호출 시점**에 resolver 로 정해진다(import 시점에 굳지 않는다).
 
@@ -498,6 +514,7 @@ def test_corp_events_does_not_read_timescale_db_env():
     ), "corp_events 가 TIMESCALE_DB(운영 env)를 읽고 있다 — resolver 로 수렴해야 함"
 
 
+@pytest.mark.db  # 실 DB 필요
 def test_corp_events_sees_events_newer_than_legacy_freeze():
     """행동 증거 — 레거시 동결(2026-05-22) 이후 이벤트가 실제로 보여야 한다.
 
