@@ -66,7 +66,7 @@
 
 ## 개발 시작 가이드 (2026-09-17 코드 실측)
 
-- **코드 루트** `RoboTrader_template/`(git 루트는 한 단계 위). Python **3.9+**(루트 `pyproject.toml` `requires-python` · CI 3.9/3.11/3.12). venv = `RoboTrader_template/venv`(미추적).
+- **코드 루트** `RoboTrader_template/`(git 루트는 한 단계 위). Python **3.9+**(루트 `pyproject.toml` `requires-python` · CI 3.11/3.12). venv = `RoboTrader_template/venv`(미추적).
 - **봇 기동** = Windows 작업 스케줄러 `\RoboTrader_AutoStart`(월~금 07:40) → `D:\GIT\run_all_robotraders.bat` → `run_robotrader.bat`(venv 활성화 → `pip install -r requirements.txt` → `config\key.ini` 없으면 중단 → `SCREENER_SNAPSHOT_ENABLED=true` → `python -X utf8 main.py`, stdout/stderr 를 `logs/robotrader_template_*.log` 로 캡처). `python main.py` 직접 실행은 `bot/env_guard.py` 가 프로젝트 venv 가 아니면 exit 1(`ALLOW_FOREIGN_VENV=1` 은 경고만). `main.py` 에 argparse 없음.
 - **실전 인스턴스** `run_instance.bat <id>` = `KIS_INSTANCE_DIR=instances\<id>` → key.ini·trading_config.json·`robotrader_<id>.pid`·`token_info_<id>.json`·`logs/<id>/`·`real_trading_<id>` 분리, `SCREENER_SNAPSHOT_ENABLED=false`(스냅샷 소비 전용). 실전 모드는 `real_total_funds_cap` 미설정 시 `LiveStartupAbort`(`bot/initializer.py`). 페이퍼 기본 PID = `robotrader.pid`(`main.pid_file_name`). → [instances/README.md](instances/README.md)
 - **설정 파일**: KIS 키·`[TELEGRAM]` = `config/key.ini`(`key.ini.example` 복사 · `config/settings.py` 가 읽음) — **`.env` 가 아니다**. 거래·전략 = `config/trading_config.json`. `.env`(RoboTrader_template 루트 · 선택)는 `config/env_bootstrap.py` 가 읽어 `os.environ` 에 넣되 이미 있는 OS env 는 덮지 않고 **인라인 `#` 주석이 값에 포함**된다(python-dotenv 아님). `VIRTUAL_MODE` 같은 env 는 없다 — 페이퍼/실전 스위치는 `trading_config.json` `paper_trading`. → [docs/CONFIGURATION.md](docs/CONFIGURATION.md)

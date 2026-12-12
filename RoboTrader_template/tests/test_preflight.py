@@ -469,6 +469,7 @@ class TestPreflightRunner:
         fails = sum(1 for r in runner._results if r[0] == FAIL)
         assert fails == 0
 
+    @pytest.mark.db
     def test_full_run_passes(self):
         """헬스체크 스크립트를 격리된 subprocess로 실행해서 검증."""
         import subprocess

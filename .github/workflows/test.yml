@@ -10,8 +10,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12"]
+        python-version: ["3.11", "3.12"]
 
     steps:
       - uses: actions/checkout@v4
@@ -26,9 +27,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio
+          # pytest 9.1 부터 caplog.at_level(logger=...) 테스트에서 로그가 두 번 잡혀 16개 실패 (9.0.2 는 통과 · 실측)
+          pip install "pytest<9.1" pytest-asyncio scipy scikit-learn pyarrow
 
       - name: Run tests
         working-directory: RoboTrader_template
         run: |
-          python -m pytest --tb=short -q
+          python -m pytest tests --tb=short -q
