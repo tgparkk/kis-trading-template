@@ -21,7 +21,7 @@ if 'psycopg2' not in sys.modules:
     sys.modules['psycopg2.extras'] = _mock_pg.extras
 
 from core.intraday_stock_manager import IntradayStockManager
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 import pandas as pd
 import pytest
 
@@ -120,6 +120,9 @@ async def test_daily_data_success():
         broker=broker,
         config=config
     )
+
+    # DB 쓰기 0 — 운영 daily_prices 에 가짜 값이 저장되지 않도록 저장 함수를 막는다
+    manager.data_collector._save_daily_to_db = AsyncMock(return_value=True)
 
     # 종목 추가 시도
     stock_code = "005930"
