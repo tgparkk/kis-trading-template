@@ -4,9 +4,10 @@
 보유 종목 현재가 업데이트 및 손익절 모니터링
 """
 import asyncio
+import os
 import time
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, TYPE_CHECKING, Optional
+from typing import Any, Callable, Dict, List, TYPE_CHECKING, Optional
 
 from .. import observe_lines
 from ..models import TradingStock, StockState
@@ -26,6 +27,22 @@ from config.constants import (
 CB_MAX_FAILURES = 3           # 일반 오류 circuit breaker 활성화 실패 횟수
 CB_COOLDOWN_MINUTES = 30      # circuit breaker 대기 시간 (분)
 CB_SYSTEM_ALERT_THRESHOLD = 5 # 시스템 경고 임계값 (동시 활성 종목 수)
+
+# 매도 판정 가격 재확인 (2026-12-17 사장님 「지금 고치기」 · 11-25 016920 튄 호가 1번에 익절)
+#   가격 문턱 매도 신호 순간, 판정가와 이번 루프 수집기 값(position.current_price)의 수익률 차가
+#   이 값을 «넘으면» KIS 현재가를 즉시 1회 더 묻는다 → PositionMonitor._confirm_sell_price.
+SELL_PRICE_RECHECK_GAP = 0.03
+SELL_PRICE_RECHECK_ENV = "SELL_PRICE_RECHECK"
+SELL_PRICE_RECHECK_TAG = "[매도가격재확인]"
+_SELL_PRICE_RECHECK_OFF = frozenset({"off", "0", "false", "no", "disable", "disabled"})
+
+
+def is_sell_price_recheck_enabled() -> bool:
+    """킬 스위치 — 호출 시점에 읽는다. off/0/false/no/disable/disabled(대소문자·공백 무시)만 끈다 —
+    미설정·오타는 켬(CORP_ACTION_PRICE_ALERT · OBSERVE_LINES 와 같은 꼴)."""
+    raw = os.environ.get(SELL_PRICE_RECHECK_ENV)
+    return raw is None or raw.strip().lower() not in _SELL_PRICE_RECHECK_OFF
+
 
 if TYPE_CHECKING:
     from .stock_state_manager import StockStateManager
@@ -236,6 +253,12 @@ class PositionMonitor:
                 # 장기보유 종목 우선 청산 (더 타이트한 임계값 적용)
                 if getattr(trading_stock, 'is_stale', False) is True:
                     if profit_rate > STALE_SELL_PROFIT_THRESHOLD:
+                        current_price = self._confirm_sell_price(
+                            trading_stock, current_price, buy_price, '장기보유 익절',
+                            lambda p, r: r > STALE_SELL_PROFIT_THRESHOLD)
+                        if current_price is None:
+                            return  # 재조회 값이 조건 아님 → 이번 틱 보류
+                        profit_rate = (current_price - buy_price) / buy_price
                         reason = (
                             f"장기보유 종목 우선 청산: 수익률 {profit_rate:.2%} "
                             f"(보유 {getattr(trading_stock, 'days_held', '?')}일)"
@@ -247,6 +270,12 @@ class PositionMonitor:
                         return
 
                     if not is_before_rebalancing and profit_rate <= -STALE_SELL_LOSS_THRESHOLD:
+                        current_price = self._confirm_sell_price(
+                            trading_stock, current_price, buy_price, '장기보유 손절',
+                            lambda p, r: r <= -STALE_SELL_LOSS_THRESHOLD)
+                        if current_price is None:
+                            return  # 재조회 값이 조건 아님 → 이번 틱 보류
+                        profit_rate = (current_price - buy_price) / buy_price
                         reason = (
                             f"장기보유 종목 손절: 수익률 {profit_rate:.2%} "
                             f"(<= -{STALE_SELL_LOSS_THRESHOLD:.0%}, "
@@ -307,6 +336,12 @@ class PositionMonitor:
                             * (1 - TRAILING_STOP_CALLBACK_RATE)
                         )
                         if current_price <= trailing_stop_price:
+                            current_price = self._confirm_sell_price(
+                                trading_stock, current_price, buy_price, '트레일링',
+                                lambda p, r: p <= trailing_stop_price)
+                            if current_price is None:
+                                return  # 재조회 값이 조건 아님 → 이번 틱 보류
+                            profit_rate = (current_price - buy_price) / buy_price
                             reason = (
                                 f"트레일링 스톱 매도: 현재가 {current_price:,.0f}원 "
                                 f"<= 최고가({trading_stock.highest_price_since_buy:,.0f}원) "
@@ -324,6 +359,12 @@ class PositionMonitor:
                 if hasattr(trading_stock, 'target_profit_rate') and trading_stock.target_profit_rate \
                         and trading_stock.target_profit_rate > 0:
                     if profit_rate >= trading_stock.target_profit_rate:
+                        current_price = self._confirm_sell_price(
+                            trading_stock, current_price, buy_price, '익절',
+                            lambda p, r: r >= trading_stock.target_profit_rate)
+                        if current_price is None:
+                            return  # 재조회 값이 조건 아님 → 이번 틱 보류
+                        profit_rate = (current_price - buy_price) / buy_price
                         reason = (
                             f"목표 익절 도달 ({profit_rate:.2%} >= "
                             f"{trading_stock.target_profit_rate:.2%})"
@@ -336,6 +377,12 @@ class PositionMonitor:
                 if not is_before_rebalancing:
                     if hasattr(trading_stock, 'stop_loss_rate') and trading_stock.stop_loss_rate:
                         if profit_rate <= -trading_stock.stop_loss_rate:
+                            current_price = self._confirm_sell_price(
+                                trading_stock, current_price, buy_price, '손절',
+                                lambda p, r: r <= -trading_stock.stop_loss_rate)
+                            if current_price is None:
+                                return  # 재조회 값이 조건 아님 → 이번 틱 보류
+                            profit_rate = (current_price - buy_price) / buy_price
                             reason = (
                                 f"손절 실행 ({profit_rate:.2%} <= "
                                 f"-{trading_stock.stop_loss_rate:.2%})"
@@ -431,6 +478,76 @@ class PositionMonitor:
 
         self._observe_note_price(stock_code, current_price, obs_source, obs_api, obs_api_sec, obs_carrier)
         return current_price
+
+    def _confirm_sell_price(self, trading_stock: TradingStock, signal_price: float, buy_price: float,
+                            kind: str, still_triggers: Callable[[float, float], bool]) -> Optional[float]:
+        """가격 문턱 매도 신호 순간의 판정가 확인 (2026-12-17 「지금 고치기」 · 11-25 016920).
+
+        판정가(`_get_current_price`)와 이번 루프 수집기 값(`position.current_price`)의 수익률 차가
+        `SELL_PRICE_RECHECK_GAP` 를 넘을 때만 KIS 현재가를 «즉시» 1회 더 묻고 그 값으로 같은 조건
+        (`still_triggers(가격, 수익률)`)을 다시 본다(다음 틱까지 기다리지 않는다 — 진짜 손절을 늦추지 않게).
+
+        반환 = 팔 가격 또는 None:
+          · 판정가 — 차 ≤ 문턱 · 비교값 없음(0) · 킬 스위치 off · 재조회 실패(None·예외·0원·차단기 열림)
+            · 이 함수 안 예외 → 기존 동작 그대로(손절을 막지 않는 쪽)
+          · 재조회가 — 재조회 값으로도 조건
+          · None — 재조회 값이 조건 아님 → 이번 틱은 팔지 않는다(다음 틱 ≈3초 뒤 처음부터 다시 판정)
+        비교값의 나이는 판정에 쓰지 않는다(로그만): 심판은 재조회 값이고 비교값은 «재조회를 할지» 만 정한다.
+        오래된 비교값(조회 장애 뒤)이면 재조회가 한 번 더 붙을 뿐 판정은 새로 받은 두 값으로 한다.
+        """
+        if not is_sell_price_recheck_enabled():
+            return signal_price
+        code = trading_stock.stock_code
+        try:
+            ref_price = float(getattr(trading_stock.position, 'current_price', 0) or 0)
+            if ref_price <= 0 or buy_price <= 0:
+                return signal_price
+            gap = abs(signal_price - ref_price) / buy_price
+            if gap <= SELL_PRICE_RECHECK_GAP:
+                return signal_price
+            recheck, fail = None, None
+            try:
+                info = self.intraday_manager.get_current_price_for_sell(code)
+                recheck = float(info.get('current_price') or 0) if info else None
+            except Exception as e:
+                fail = f"{type(e).__name__}: {e}"
+            confirmed = False
+            if recheck is None or recheck <= 0:
+                result = signal_price
+                verdict = f"재조회 실패({fail or recheck}) → 기존대로 판정가로 매도"
+            else:
+                recheck_rate = (recheck - buy_price) / buy_price
+                if still_triggers(recheck, recheck_rate):
+                    result, confirmed = recheck, True
+                    verdict = f"재조회 {recheck:,.0f}({recheck_rate:+.2%}) → 조건 그대로 · 재조회가로 매도"
+                else:
+                    result = None
+                    verdict = (f"재조회 {recheck:,.0f}({recheck_rate:+.2%}) → 조건 아님 · "
+                               f"이번 틱 보류(다음 틱 다시 판정)")
+        except Exception as e:
+            self.logger.warning(
+                f"{SELL_PRICE_RECHECK_TAG} {code} 확인 오류 — 판정가로 매도(기존대로): {e!r}")
+            return signal_price
+
+        # 로그 한 줄(두 값 · 차 · 재조회 값 · 결과) — 예외 삼킴 · 결과 불변
+        try:
+            age_txt = "수집 시각 모름"
+            stock = self.data_collector.get_stock(code)
+            bars = getattr(stock, 'ohlcv_data', None)
+            if bars and float(getattr(stock, 'last_price', 0) or 0) == ref_price:
+                age = observe_lines.seconds_between(observe_lines.wall_now(), getattr(bars[-1], 'timestamp', None))
+                if age is not None:
+                    age_txt = f"수집 {age:.0f}초 전"
+            line = (
+                f"{SELL_PRICE_RECHECK_TAG} {code} {kind} "
+                f"판정가 {signal_price:,.0f}({(signal_price - buy_price) / buy_price:+.2%}) · "
+                f"비교가 {ref_price:,.0f}({(ref_price - buy_price) / buy_price:+.2%} · {age_txt}) · "
+                f"차 {gap:.2%}p > {SELL_PRICE_RECHECK_GAP:.2%}p → {verdict}"
+            )
+            (self.logger.info if confirmed else self.logger.warning)(line)
+        except Exception:
+            pass
+        return result
 
     # =========================================================================
     # [관측-가격나이] 판정에 쓴 가격의 출처·나이 (로그 전용 · 판정 불변 · 2026-12-11 「관측 줄만 먼저」)

@@ -259,6 +259,8 @@ BaseStrategy.on_tick(ctx)  [기본 구현 · 전략이 override 가능]
 
 `owner_strategy` 는 슬롯의 `owner_strategy` → 없으면 `PositionMonitor._strategy`(`set_strategy` 로 받은 첫 전략).
 
+**가격 재확인(2026-12-17 · 11-25 016920 튄 호가 익절)**: 순위 1·3·4·5 의 신호가 나면 `_confirm_sell_price` 가 판정가와 이번 루프 수집기 값(`position.current_price`)의 수익률 차를 본다. 3%p 를 넘으면 KIS 현재가를 즉시 1회 더 묻고 그 값으로 같은 조건을 다시 판정 — 조건이면 그 값으로 매도 · 아니면 이번 틱 보류(다음 틱 처음부터) · 재조회 실패(None·예외·0원·차단기 열림)면 판정가로 매도(기존대로). 순위 2·6 은 건드리지 않는다. 페이퍼·실전 같은 길 · 로그 `[매도가격재확인]` · 끄기 = env `SELL_PRICE_RECHECK=off` → [DATABASE.md §2](DATABASE.md).
+
 ### 5.2 전략 고유 청산 — `on_tick` 매도 루프
 
 ```
