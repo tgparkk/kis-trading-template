@@ -67,6 +67,7 @@ NUMERIC 은 두 풀 모두 `float` 로 변환해 돌려준다(`DEC2FLOAT` 타입
 | `SCREENER_SNAPSHOT_ENABLED` | `config/constants.py` | `false` | `true` 일 때만 장전 스냅샷 훅이 `screener_snapshots` 를 쓴다(§5-7) |
 | `CORP_ACTION_PRICE_ALERT` | `core/trading/corp_action_price_alert.py` | 켬(미설정) | 실전 전용 «[기업행위 의심]» 기준가 경보(로그·텔레그램만 · 판정 불변). `off`/`0`/`false`/`no`/`disable`/`disabled`(대소문자·공백 무시)만 끈다 — 오타·미지값은 켬. 호출 시점에 읽는다 |
 | `OBSERVE_LINES` | `core/observe_lines.py` | 켬(미설정) | 관측 줄 3묶음 `[관측-가격나이]`·`[관측-체결시각]`·`[관측-주문거부]`(로그만 · 판정·주문 불변 · 2026-12-11) 을 한꺼번에 끈다. 끄는 값·오타 처리는 `CORP_ACTION_PRICE_ALERT` 와 같다. 호출 시점에 읽는다 · 🔴 `.env` 는 줄 끝 `#` 주석까지 값으로 읽으므로(`OBSERVE_LINES=off # 끔` 은 안 꺼짐) `OBSERVE_LINES=off` 만 쓴다 · `.env` 는 페이퍼·실전 공용 · `.env` 는 기동 때 한 번 읽으니 재기동해야 반영 · 줄 뜻 → [TRADING_FLOW.md §5.4](TRADING_FLOW.md) |
+| `SELL_PRICE_RECHECK` | `core/trading/position_monitor.py` | 켬(미설정) | 가격 문턱 매도(익절·손절·장기보유·트레일링) 신호 순간 판정가와 수집기 값이 3%p 넘게 다르면 KIS 현재가 1회 재조회 뒤 다시 판정(2026-12-17 · **매매 동작을 바꾼다**). 끄면 수정 전과 같다. 끄는 값·오타 처리는 `CORP_ACTION_PRICE_ALERT` 와 같다. 호출 시점에 읽는다 · `.env` 주의는 `OBSERVE_LINES` 와 같다 · 뜻 → [TRADING_FLOW.md §5.1](TRADING_FLOW.md) |
 
 ### 2.1 폐지된 변수 — 설정해도 «아무 일도 없다»
 
