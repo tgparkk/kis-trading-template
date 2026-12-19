@@ -419,7 +419,7 @@ def decide_label(g1_pass: bool, delta_obs: float, rbar: float, r_pass: bool, k2_
     if lab in ('다-N', '가-N') and c1_pass is False:
         lab, first = '나-N', '모른다(강건성)'
     if c2_pass is False:
-        first = f'모른다(도구) — 원래 라벨 {lab}'
+        first = f'모른다(도구)({lab})'
     return dict(label=lab, first=first, base=base)
 
 

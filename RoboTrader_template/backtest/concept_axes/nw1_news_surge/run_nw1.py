@@ -38,6 +38,56 @@ B2_JSON, B2_MD = 'stage_2b.json', 'stage_2b.md'
 PRICE_CSV, RNULL_CSV = 'stage_2a_price_slice.csv', 'stage_2a_r_null.csv'
 RUN_LOG = 'run_log.jsonl'
 NUMPY_VER, PY_VER = '2.0.2', '3.9.13'
+RUNNER_COMMIT = 'baffc64af367c481768a6f65ec837e9167917888'   # 개정문 §4-1 ② 러너 코드 커밋
+
+PRICE_FORMAT_NOTE = ('표기(독립 검증이 sha256 을 맞출 때): 머리줄 `stock_code,date,open,close,volume` · 행 = (stock_code, date) 오름차순 · '
+                     'open·close = Python repr(float(x)) · volume = 정수 표기(int · bigint 그대로) · NULL = 빈칸 · 줄끝 \\n · UTF-8 · '
+                     '범위 = 후보-일마다 캘린더 [D−6, D+6] 의 (종목, 날) 합집합 중 DB 에 행이 있는 것')
+
+# 판정문에 반드시 넣을 문장 — 동결 §10(넷 + v0.4 하나) · 동결 §2-1 · 개정문 §5(글자 그대로)
+REQUIRED_SENTENCES = [
+    '「라이브 성적으로는 이 축을 영원히 검정할 수 없다」(동결 §6-4)',
+    '「FALSE 집단은 「공시 없음」과 「매핑 없음」의 혼합이다」(동결 §2-5)',
+    '「가족 FWER(보정 없음) — 선언 m = 8 → 33.7% · 실행된 N1 기준은 그보다 크다」(동결 §8-3 · 등록부의 현재 총계는 REGISTRY.md 를 따른다)',
+    '「희석 공시 축은 이 문서가 묻지 않았다 — NW2 소관이다」(동결 §1-1)',
+    '「이 문서의 후보 수·커버리지는 «안전필터 이전» 원장 값이다 — 실효 후보는 ~8.5% 작다」(동결 §0-2-b)',
+    '「이것은 「순위를 바꿨을 때 성적이 어떻게 되나」가 아니라 「그 플래그가 성적과 연관되나」다」(동결 §2-1)',
+    '「S1 발화율은 표본 안 수집기·달력 변화 넷과 섞여 있다. ① 08-17 언론 3곳 켜짐 ② 09-10 dart 받는 간격 35~155분 → 2~3분 '
+    '③ 10-28 전 밤마다 PC 꺼짐(꺼진 밤 매경 0 · 켜진 밤 약 65) ④ 11월 3분기 보고서 주간(dart 주 3,163·3,210 vs 평소 1,600~2,100). '
+    'minervini 월 발화율 비 = 06월 4.7% vs 08월 23.4%.」(개정문 §5)',
+    '「표본 끝 = 네이버 공백과 창이 겹치지 않는 마지막 scan_date(11-19) · 뉴스는 created_at < 12-19 00:00 행만」(개정문 §5)',
+    '「스냅샷은 D 다음 거래일 09:0x 에 만들어진다(11-18 분만 11-19 10:00). 문면 «D 09:00»(L141)과 다르지만 [D-3,D-1] 은 보수 방향이다」(개정문 §5)',
+    '「매경 시황형 글(종목 4개 이상)을 빼도 S1 TRUE 의 86~90% 가 남는다」 · 「dart 시각 = 수집 시각이라 PIT 는 안전하다. READINESS 의 "dart 늦은 행 0%" 는 정의상 0 이라 증거가 못 된다」(개정문 §5)',
+    '「표본의 54.4/49.7/83.8%(ma20/daytrading/minervini) 행은 09-11 에 같은 결과 창으로 "뉴스 유무별 수익" 을 이미 본 행이다」(개정문 §5)',
+]
+
+# 실행·코드 기록(리뷰 m1·m3 · 개정문 §4-4)
+RUN_NOTES = [
+    '1부(게이트)는 러너 커밋 전 작업본으로 돌았다(산출 meta.head = ceb8120). 리뷰어가 커밋본 baffc64 로 재현해 입력 sha256 셋·result 블록이 같았다'
+    '(result sha256 = sha256(json.dumps(result, sort_keys=True, ensure_ascii=False)) 앞 16자 `8b4c044b14586ab7`). '
+    '2a 전에 작업자가 코드 정리 전·후로 한 번씩 같은 식으로 다시 재현해 둘 다 같았다.',
+    '코드 정리(커밋 ③ · 2a 전 · Y 를 읽기 전): 리뷰 M1(P2·P3·P5 를 «점추정 인쇄 · 판정 아님» 으로만) · m2(L2 계산 길에 들어가면 멈춤) · '
+    'm3(러너 폴더에 커밋 안 된 코드가 있으면 2a·2b 멈춤) · m4(2a md 에 가격 조각 표기 규칙) · m6(C2 실패 첫 줄 = 「모른다(도구)(원래 라벨)」) · '
+    'm7(2b 판정문 숫자 표기 · 필수 문장 · 열람 신고 · 실행 기록) + 그 시험. 규칙·문턱·계산 변경 0(§2·§3 그대로).',
+    '규칙 1(봉 결측)은 [D, D+6] 모든 봉의 open·close NULL/0 이하를 «봉 결측» 으로 본다(문면은 행 없음 + open(D+1)·close(D+6)). '
+    '실제로 갈리는 행: 표본 종목 [D−6, D+6] 행 결측 0(준비 점검 n09) · 2a 의 봉 결측 수가 값 쪽 실측이다(리뷰 m1).',
+    'A9 까닭은 규칙 4(A9)로 빠진 행에만 적는다(G4a·G4b 로 먼저 빠진 행은 빈칸 · 인쇄만 · 리뷰 m5).',
+]
+
+# 열람 신고(개정문 §6 표 + 그 뒤에 본 것 · 리뷰어 신고는 RUNNER_REVIEW §9 를 옮김)
+DECLARATIONS = [
+    '개정문 §6-1 표(11줄)·§6-2(09-16 Q4 이행)는 개정문 커밋 ceb8120 그대로다.',
+    '반대 검토 v2 검산(c02): 코드 공백·created_at NULL 수 · 합집합 달력 에피소드·K2 쓸 첫 행 수 — 수익·가격 값 0.',
+    '리뷰어(RUNNER_REVIEW §9): 표본 종목 가격 열·수익 SELECT 0 · `--stage 2a/2b` 실제 DB 실행 0 · llm_shadow·buyback_shadow·내부자 원문 0.',
+    '리뷰어가 본 것: 열 타입·트리거 정의(메타) · 원장 중복 건수 · 표본 종목 daily_prices 의 date 문자열 길이·중복·코드 공백(값 아님) · '
+    '비표본 종목 거래량 0 봉의 open 꼴 집계(r06) · dart D1/정리매매·corp_events 행 수 · 1부 입력 재계산.',
+    '리뷰어 검산 스크립트: r01 스키마·게이트 재현 · r02 실제 원장 크기 합성 2a/2b·시간·극단값 · r03 문면 독립 구현 대조 · r04 단계 배관(완전 합성) · '
+    'r05 2a 뒤 SQL 실행 · r06 정지 봉 꼴(비표본).',
+    '작업자(러너 작성·2a/2b 실행자)가 개정문 커밋 뒤 본 것: 표본 종목 일봉 «행 존재» 만(n09 · 값 0) · 입력 sha256·게이트 result 재계산 2회(수익 0) · '
+    '합성 Y 시험 산출(synth) · 2a 산출(제외 목록·σ·MDE·C2 · Δ 없음).',
+    '실행자 신고(개정문 §4-7): 실전 일지 손익과 winloss «로트 뉴스 표» 를 나란히 본 적이 없다. winloss 폴더에서 본 것은 로트 표 두 개의 머리줄(열 이름)과 '
+    '준비 메모·요약 파일의 머리 몇 줄(로트 수·합계 숫자 · 로트별 뉴스×손익 아님)뿐이다. 2a 가격 조각 CSV 는 열어 보지 않았다.',
+]
 
 
 # ── 공통 ─────────────────────────────────────────────────────────────────
@@ -434,6 +484,7 @@ def stage_2a(args):
         raise SystemExit('2a 는 --gate-commit 이 필요하다')
     if prior_events('2a', 'y_read') and not args.rerun_reason:
         raise SystemExit('2a 가 이미 Y 를 읽었다 — 멈춤(§4-2 재시작 조건이면 --rerun-reason)')
+    check_clean_tree()
     gate = gate_from_commit(args.gate_commit)
     conn = D.connect()
     cur = conn.cursor()
@@ -465,7 +516,9 @@ def stage_2a(args):
 
 def a2_md(a2: dict) -> str:
     L = ['# NW1 2a(가격 조각 · 제외 · σ · MDE · R_i · C2 · 실패 조건) — ' + a2['meta']['run_at'], '',
-         f"- 1부 커밋 `{a2['meta']['gate_commit']}` · 가격 조각 sha256 `{a2['meta']['price_slice_sha256']}` · R_i sha256 `{a2['meta']['r_null_sha256']}`",
+         f"- 1부 커밋 `{a2['meta']['gate_commit']}` · 러너 HEAD `{a2['meta']['head']}` · numpy {a2['meta']['versions']['numpy']} · Python {a2['meta']['versions']['python']}",
+         f"- 가격 조각 `{PRICE_CSV}` sha256 `{a2['meta']['price_slice_sha256']}` — " + PRICE_FORMAT_NOTE,
+         f"- R_i `{RNULL_CSV}` sha256 `{a2['meta']['r_null_sha256']}` — 머리줄 `i,R_pool,R_ma20,R_daytrading,R_minervini` · 실수 = Python repr(float) · 줄끝 \\n · UTF-8",
          '- 🔴 S1 의 Δ_s·Δ_obs·Δ_K2·Σψ_g 는 계산하지 않았다(개정문 ⑬).', '', '## 제외(§2-3)',
          '| 전략 | 후보-일 | 제외 | 비율 | 봉 결측 | G4a | G4b | A9 | 유지 TRUE | 거래량 0(TRUE/FALSE) |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---|']
     for k, v in a2['per_strategy'].items():
@@ -484,6 +537,45 @@ def a2_md(a2: dict) -> str:
         L.append(f"- **C2 = {'통과' if a2['c2']['passed'] else '실패 → 라벨 상한 「모른다(도구)」'}**")
     L += ['', '## 실패 조건(§4-2)', '- ' + ('없음 → 2b 진행 가능' if not a2['stop'] else '🔴 걸림: ' + ' · '.join(a2['stop']) + ' → 2b 를 돌리지 않고 「모른다(실패 조건)」로 닫는다')]
     return '\n'.join(L) + '\n'
+
+
+PRED_NOTE = '점추정 인쇄 · 판정 아님'
+
+
+def label_branch(dobs: float, rt: dict, k2_ok: bool, g: dict, c1: dict, c2_pass) -> str:
+    """판정 순서(개정문 §2-9)의 어느 갈래에서 라벨이 정해졌나 — 인쇄용(decide_label 과 같은 순서)."""
+    if abs(dobs) < C.EPS:
+        br = '② |Δ_obs| < ε'
+    else:
+        why = []
+        if abs(dobs - rt['rbar']) < C.EPS:
+            why.append('S1 몫 |Δ_obs − R̄| < ε')
+        if not rt['passed']:
+            why.append('귀무 R 불통과(개수 > 0)')
+        if not k2_ok:
+            why.append('K2 불통과')
+        if why:
+            br = '③ ' + ' · '.join(why)
+        elif g['g2_flag_any'] or g['g3_flag_any']:
+            br = '④ G2·G3 병기'
+            if c1 is not None and not c1['passed']:
+                br += ' → ⑥ C1 불통과'
+        else:
+            br = '⑤'
+            if c1 is not None and not c1['passed']:
+                br += ' → ⑥ C1 불통과'
+    if c2_pass is False:
+        br += ' → ⑦ C2 실패'
+    return br
+
+
+def check_clean_tree():
+    """방어(리뷰 m3): 러너 폴더에 커밋 안 된 코드 변경이 있으면(results/ 밖) 2a·2b 를 돌리지 않는다."""
+    folder = REL.rsplit('/', 1)[0]
+    lines = [ln for ln in git('status', '--porcelain', '--', folder).splitlines() if ln.strip()]
+    dirty = [ln for ln in lines if not ln[3:].strip().strip('"').startswith(REL + '/')]
+    if dirty:
+        raise SystemExit(f'러너 코드가 커밋되지 않았다 — 멈춤: {dirty}')
 
 
 def compute_2b(inp: dict, price, a2: dict, r: np.ndarray, d1_rows, gate: dict,
@@ -524,21 +616,24 @@ def compute_2b(inp: dict, price, a2: dict, r: np.ndarray, d1_rows, gate: dict,
                          g['g2_flag_any'], g['g3_flag_any'], a2['mde']['mde'],
                          c1_pass=None if c1 is None else c1['passed'], c2_pass=c2_pass)
     res.update(c1=c1, label=lab, l2_open=lab['label'] == '가-N')
+    if res['l2_open']:   # 방어(리뷰 m2): L2 계산은 구현하지 않았다 — 조용히 건너뛰지 않고 멈춘다
+        raise SystemExit('L2 계산 길 — 미구현 · 멈춤(개정문 §2-9 · 1부 G3 병기면 닿지 않는 길)')
+    res['branch'] = label_branch(dobs, rt, k2_ok, g, c1, c2_pass)
+    res['c2_pass'] = c2_pass
     # 인쇄만
     sd = {s: float(np.std(y_k[s_k == s], ddof=1)) for s in ds}
     res['std_delta_print'] = sum(ns[s] * ds[s] / sd[s] for s in ds) / sum(ns.values())
     res['mde_fit_print'] = C.Z_MDE * fit['se'] if fit['se'] else None
+    # P2·P3·P5: L2 가 닫혀 있으므로 «점추정 인쇄 · 판정 아님»(개정문 §2-9 끝 · 리뷰 M1) — 판정어를 쓰지 않는다
     p = {}
     if 1 in ds:
-        p['P2_daytrading'] = '맞음' if ds[1] <= -C.EPS else ('반증' if ds[1] >= C.EPS else '어느 쪽도 아님')
+        p['P2_daytrading'] = dict(delta_s=ds[1], note=PRED_NOTE)
     if 2 in ds:
-        p['P3_minervini'] = '맞음' if abs(ds[2]) < C.EPS else '반증'
+        p['P3_minervini'] = dict(delta_s=ds[2], note=PRED_NOTE)
     for s in (1, 2):
         if s in ds:
             m = kept & (strat == s)
-            rr = C.p5_ratio(ex['y'][m], s1[m], ex['prior'][m], ds[s])
-            p[f'P5_{C.SHORT[s]}_ratio'] = rr
-            p[f'P5_{C.SHORT[s]}'] = None if rr is None else ('맞음' if rr < 0.5 else ('반증' if rr >= 0.8 else '어느 쪽도 아님'))
+            p[f'P5_{C.SHORT[s]}'] = dict(ratio=C.p5_ratio(ex['y'][m], s1[m], ex['prior'][m], ds[s]), note=PRED_NOTE)
     res['predictions_print'] = p
     if with_c3:
         seg = {}
@@ -555,6 +650,7 @@ def stage_2b(args):
         raise SystemExit('2b 는 --gate-commit 과 --a2-commit 이 필요하다')
     if prior_events('2b', 'y_read') and not args.rerun_reason:
         raise SystemExit('2b 가 이미 돌았다 — 멈춤(§4-4 버그 재실행이면 --rerun-reason)')
+    check_clean_tree()
     gate = gate_from_commit(args.gate_commit)
     git('merge-base', '--is-ancestor', args.gate_commit, args.a2_commit)
     a2 = json.loads(git('show', f'{args.a2_commit}:{REL}/{A2_JSON}'))
@@ -577,9 +673,13 @@ def stage_2b(args):
     r, _ = parse_rnull(rb)
     d1_rows = D.load_dart_d1(cur, inp['case'], D.NEWS_D0, D.W1)
     res = compute_2b(inp, price, a2, r, d1_rows, gate)
+    code_paths = [f'{REL.rsplit("/", 1)[0]}/{x}' for x in ('nw1_core.py', 'nw1_data.py', 'run_nw1.py', 'tests')]
+    commits = git('log', '--format=%H %s', f'{RUNNER_COMMIT}..HEAD', '--', *code_paths).splitlines()
+    run_log = [json.loads(x) for x in open(os.path.join(RES, RUN_LOG), encoding='utf-8')]
     out = dict(meta=dict(run_at=dt.datetime.now().isoformat(timespec='seconds'), head=git('rev-parse', 'HEAD'),
                          gate_commit=args.gate_commit, a2_commit=args.a2_commit, versions=versions(),
-                         rerun_reason=args.rerun_reason), result=res)
+                         rerun_reason=args.rerun_reason, code_commits_after_runner=commits,
+                         run_log=[dict(stage=e['stage'], event=e['event'], at=e['at']) for e in run_log]), result=res)
     write(B2_JSON, jdump(out))
     write(B2_MD, b2_md(out, gate))
     return out
@@ -589,15 +689,59 @@ def git_bytes(sha: str, path: str) -> bytes:
     return subprocess.run(['git', 'show', f'{sha}:{path}'], cwd=D.ROOT, capture_output=True, check=True).stdout
 
 
+def f4(x) -> str:
+    """판정문 숫자 표기(리뷰 m7 · np.float64(…) 꼴 금지)."""
+    if x is None:
+        return '없음'
+    x = float(x)
+    if math.isnan(x):
+        return 'nan'
+    if math.isinf(x):
+        return '∞'
+    return f'{x:.4f}'
+
+
+def sgn(x) -> str:
+    x = float(x)
+    return '+' if x > 0 else ('−' if x < 0 else '0')
+
+
 def b2_md(out: dict, gate: dict) -> str:
     r = out['result']
     lab = r['label']
-    L = ['# NW1 2b 판정 — ' + out['meta']['run_at'], '', f"## 판정문 첫 줄: **{lab['first']}**", f"- 라벨 {lab['label']}(순서상 {lab['base']})", '',
-         f"- Δ_obs = {r['delta_obs']:.4f}%p · R̄ = {r['r']['rbar']:.4f} · Δ_obs − R̄ = {r['delta_obs'] - r['r']['rbar']:.4f} · R 개수 {r['r']['count']} · p_R = {r['r']['p']:.4f} · R 통과 {r['r']['passed']}",
-         f"- K2: Δ_K2 = {r['k2']['delta']:.4f} · SE = {r['k2']['se']} · p = {r['k2']['p']:.4f} · 포함 전략 {r['k2']['included']} · K2 통과 {r['k2_pass']}",
-         f"- MDE = {r['mde']['mde']:.4f}%p(2a) · G3 병기 {gate['result']['g2g3_v1']['g3_flag_any']} · G2 병기 {gate['result']['g2g3_v1']['g2_flag_any']}",
-         f"- C1: {r['c1']}", f"- L2 열림 = {r['l2_open']} · 전략별 Δ_s(점추정만 · 판정 아님): {r['delta_s']}",
-         f"- 인쇄만: 표준화 Δ {r['std_delta_print']:.4f} · 적합 잔차 MDE {r['mde_fit_print']} · 예측 {r['predictions_print']} · C3 {r.get('c3')}"]
+    g = gate['result']['g2g3_v1']
+    k2 = r['k2']
+    d_r = r['delta_obs'] - r['r']['rbar']
+    L = ['# NW1 2b 판정문 — ' + out['meta']['run_at'], '',
+         f"## 판정문 첫 줄: **{lab['first']}**",
+         f"- 라벨 **{lab['label']}**(판정 순서상 {lab['base']}) · 정해진 갈래: {r['branch']}",
+         f"- 1부 커밋 `{out['meta']['gate_commit']}` · 2a 커밋 `{out['meta']['a2_commit']}` · 러너 HEAD `{out['meta']['head']}` · numpy {out['meta']['versions']['numpy']} · Python {out['meta']['versions']['python']}", '',
+         '## 수치(L1 = 3전략 풀링)',
+         f"- 원시 Δ_obs = {f4(r['delta_obs'])}%p({sgn(r['delta_obs'])}) · 전략 가중 n_s = " + ' · '.join(f'{k} {v}' for k, v in r['n_s'].items()),
+         f"- 귀무 R: R̄ = {f4(r['r']['rbar'])} · Δ_obs − R̄ = {f4(d_r)}({sgn(d_r)}) · 개수 {r['r']['count']}/100 · p_R = {f4(r['r']['p'])} · R 통과 = {r['r']['passed']}",
+         f"- K2 이진판: Δ_K2 = {f4(k2['delta'])}({sgn(k2['delta']) if k2['included'] else '없음'}) · SE = {f4(k2['se'])} · p = {f4(k2['p'])} · 쓴 전략 = "
+         + (', '.join(f"{C.SHORT[int(s)]}(행 {k2['e'][s]} · 날 {k2['D'][s]})" for s in k2['included']) if k2['included'] else '없음')
+         + f" · K2 통과(p<0.05 ∧ 세 부호 같음) = {r['k2_pass']}",
+         f"- MDE(2a · §2-7): MDE_K2 = {f4(r['mde']['mde_k2'])} · MDE_iid = {f4(r['mde']['mde_iid'])} · **MDE = {f4(r['mde']['mde'])}%p**(ε 0.5)",
+         f"- 1부: G1 = {gate['result']['g1_v1']['pass']} · G2 병기 = {g['g2_flag_any']} · G3 병기 = {g['g3_flag_any']}"]
+    c1 = r['c1']
+    if c1 is not None:
+        L.append(f"- C1(§3-C1): D1 판 Δ = {f4(c1['delta_d1'])}(뺀 후보-일 {c1['removed_d1']}) · A9 미적용 판 Δ = {f4(c1['delta_noA9'])}(되살린 후보-일 {c1['added_noA9']}) · C1 통과 = {c1['passed']}")
+    L.append(f"- C2(§3-C2 · 2a 관문): 통과 = {r['c2_pass']}")
+    L += ['', '## L2 · 인쇄만(판정 아님)',
+          f"- L2 열림 = {r['l2_open']} → 전략별 Δ_s 점추정만: " + ' · '.join(f'{k} {f4(v)}' for k, v in r['delta_s'].items())]
+    for k, v in r['predictions_print'].items():
+        val = f"Δ_s {f4(v['delta_s'])}" if 'delta_s' in v else f"층화 비 {f4(v['ratio'])}"
+        L.append(f'- {k}: {val} — {v["note"]}')
+    if r.get('c3'):
+        for k, v in r['c3'].items():
+            L.append(f"- C3 {k}: Δ_obs {f4(v['delta_obs'])} · " + ' · '.join(f'{s} {f4(x)}' for s, x in v['delta_s'].items()))
+    L += [f"- 표준화 Δ {f4(r['std_delta_print'])} · 적합 잔차 MDE {f4(r['mde_fit_print'])}", '',
+          '## 판정문에 반드시 넣을 문장(동결 §10 · 개정문 §5)'] + [f'- {s}' for s in REQUIRED_SENTENCES]
+    L += ['', '## 실행·코드 기록(개정문 §4-4)'] + [f'- {s}' for s in RUN_NOTES]
+    L += ['- 러너 커밋(②) 뒤 러너 코드 커밋: ' + (' · '.join(out['meta'].get('code_commits_after_runner') or ['없음']))]
+    L += ['- run_log: ' + ' · '.join(f"{e['stage']} {e['event']} {e['at']}" for e in out['meta'].get('run_log', []))]
+    L += ['', '## 열람 신고(개정문 §6 + 그 뒤)'] + [f'- {s}' for s in DECLARATIONS]
     return '\n'.join(L) + '\n'
 
 
