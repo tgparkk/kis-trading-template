@@ -1,0 +1,322 @@
+{
+ "meta": {
+  "run_at": "2026-12-19T13:50:19",
+  "head": "d5272a33a4547303a09a8400fca6b0e18638dc52",
+  "gate_commit": "baffc64af367c481768a6f65ec837e9167917888",
+  "versions": {
+   "numpy": "2.0.2",
+   "python": "3.9.13"
+  },
+  "input_sha256": {
+   "calendar": "9c147054cd8bda33e6cea49e7f331bf53f9e9389714a1dfb47130ac615b5ad37",
+   "ledger": "50c5f650a05a34ceab1e50302ed97bb6ef792d46ce9b42ca00b1ad0b1338e02b",
+   "news_v1": "9fe8cafd319ae3a5df74e5fcb6bfe5e1a95d0464c6654e6ac49a783f55e9985f"
+  },
+  "price_slice_sha256": "3045ad3d5597528302e4f7e2a88504307e9de0a8327a1fe5a56b45098e38ce10",
+  "r_null_sha256": "26a5fb8da2a3d8ee10a7dbe132133c0ff811c7bf8e7799730494ecda2db5f36c",
+  "rerun_reason": null
+ },
+ "per_strategy": {
+  "ma20": {
+   "cand": 1858,
+   "excluded": 3,
+   "share": 0.0016146393972012918,
+   "by_rule": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 3
+   },
+   "true_kept": 272,
+   "zero_vol_true": 0,
+   "zero_vol_false": 10
+  },
+  "daytrading": {
+   "cand": 1436,
+   "excluded": 25,
+   "share": 0.017409470752089137,
+   "by_rule": {
+    "1": 0,
+    "2": 24,
+    "3": 0,
+    "4": 1
+   },
+   "true_kept": 248,
+   "zero_vol_true": 2,
+   "zero_vol_false": 19
+  },
+  "minervini": {
+   "cand": 1290,
+   "excluded": 0,
+   "share": 0.0,
+   "by_rule": {
+    "1": 0,
+    "2": 0,
+    "3": 0,
+    "4": 0
+   },
+   "true_kept": 173,
+   "zero_vol_true": 0,
+   "zero_vol_false": 0
+  }
+ },
+ "stop": [],
+ "listing": [
+  {
+   "strategy": "ma20",
+   "stock_code": "340570",
+   "scan_date": "2026-07-30",
+   "s1": true,
+   "rule": 4,
+   "a9_reason": "기업행사 공시"
+  },
+  {
+   "strategy": "ma20",
+   "stock_code": "290650",
+   "scan_date": "2026-10-22",
+   "s1": false,
+   "rule": 4,
+   "a9_reason": "기업행사 공시"
+  },
+  {
+   "strategy": "ma20",
+   "stock_code": "290650",
+   "scan_date": "2026-10-23",
+   "s1": false,
+   "rule": 4,
+   "a9_reason": "기업행사 공시"
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "079650",
+   "scan_date": "2026-06-17",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "079650",
+   "scan_date": "2026-06-22",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "002990",
+   "scan_date": "2026-06-30",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "270520",
+   "scan_date": "2026-06-30",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "228340",
+   "scan_date": "2026-06-30",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "270520",
+   "scan_date": "2026-07-01",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "003680",
+   "scan_date": "2026-07-14",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "003680",
+   "scan_date": "2026-07-15",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "005360",
+   "scan_date": "2026-07-15",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "011090",
+   "scan_date": "2026-07-16",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "002680",
+   "scan_date": "2026-07-20",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "148780",
+   "scan_date": "2026-08-05",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "226340",
+   "scan_date": "2026-08-06",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "148780",
+   "scan_date": "2026-08-06",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "226340",
+   "scan_date": "2026-08-07",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "226340",
+   "scan_date": "2026-08-11",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "377220",
+   "scan_date": "2026-08-11",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "090150",
+   "scan_date": "2026-08-19",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "900270",
+   "scan_date": "2026-08-26",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "417310",
+   "scan_date": "2026-08-26",
+   "s1": false,
+   "rule": 4,
+   "a9_reason": "모름"
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "300120",
+   "scan_date": "2026-08-27",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "043200",
+   "scan_date": "2026-08-28",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "224060",
+   "scan_date": "2026-09-10",
+   "s1": true,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "368600",
+   "scan_date": "2026-10-26",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  },
+  {
+   "strategy": "daytrading",
+   "stock_code": "18064K",
+   "scan_date": "2026-11-06",
+   "s1": false,
+   "rule": 2,
+   "a9_reason": ""
+  }
+ ],
+ "sigma": 15.358278408508294,
+ "n1": 693,
+ "n0": 3863,
+ "se0": 0.8216911382138522,
+ "mde": {
+  "mde_k2": 2.8080472957320186,
+  "mde_iid": 2.1652160487495884,
+  "mde": 2.8080472957320186
+ },
+ "c2": {
+  "per_kind": {
+   "1": {
+    "k2_rej10": 0.1,
+    "k2_rej05": 0.04,
+    "k2_nan": 0,
+    "r_rej10_print": 0.3
+   },
+   "2": {
+    "k2_rej10": 0.1,
+    "k2_rej05": 0.06,
+    "k2_nan": 0,
+    "r_rej10_print": 0.35
+   },
+   "4": {
+    "k2_rej10": 0.14,
+    "k2_rej05": 0.08,
+    "k2_nan": 0,
+    "r_rej10_print": 0.29
+   }
+  },
+  "passed": true
+ }
+}

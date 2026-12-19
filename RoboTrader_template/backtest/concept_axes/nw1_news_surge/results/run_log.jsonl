@@ -2,3 +2,6 @@
 {"stage": "synth", "event": "end", "at": "2026-12-19T13:26:19"}
 {"stage": "gate", "event": "start", "at": "2026-12-19T13:26:25", "argv": ["--stage", "gate"], "head": "ceb81209f3329540440bbd6ffba70d123c835b6a", "versions": {"numpy": "2.0.2", "python": "3.9.13"}}
 {"stage": "gate", "event": "end", "at": "2026-12-19T13:26:28"}
+{"stage": "2a", "event": "start", "at": "2026-12-19T13:50:10", "argv": ["--stage", "2a", "--gate-commit", "baffc64af367c481768a6f65ec837e9167917888"], "head": "d5272a33a4547303a09a8400fca6b0e18638dc52", "versions": {"numpy": "2.0.2", "python": "3.9.13"}}
+{"stage": "2a", "event": "y_read", "at": "2026-12-19T13:50:12", "pairs": 33215}
+{"stage": "2a", "event": "end", "at": "2026-12-19T13:50:19"}
