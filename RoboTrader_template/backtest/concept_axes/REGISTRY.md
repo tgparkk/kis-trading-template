@@ -52,6 +52,8 @@
 | **NW1** | [`../../docs/prereg_2026-09-14_news_disclosure_surge.md`](../../docs/prereg_2026-09-14_news_disclosure_surge.md) | `book_pullback_ma20` · `minervini_volume_dryup` · `daytrading_3methods_breakout` (3전략 «풀링») | 🆕 **뉴스 순위 층** — **뉴스 «건수» 급증 `S1`** 하나 | ⚪ 인쇄만: `S2` · `S4` · `G_DILUTE` · `G_RISK` · `G_EVENT` · `rcept_date` 판 · 후보수 `N` 분포 | **1** (계층 L1) | ✅ **v1.0 · 🔒 동결 2026-09-15 · `5ea3a72`** — 🔴 백테스트 불가(뉴스가 공통 제약 창 2024-03~2026-05 를 못 덮는다) · 표본은 라이브 후보 원장 2026-06~ 뿐 · 🆕 **피처 ①(희석)은 `NW2` 로 이전(C-2)** · 🆕 **피처 ③(실적창)은 2026-11 연기 — 그때 총계 +1** |
 | **TR** | [`theme_rank/PREREG.md`](theme_rank/PREREG.md) | `daytrading_3methods_breakout`(후보 원장 rank ≤ 20 재정렬) | 🆕 **테마 돌출도**(네이버 테마 소속표 · N_cut 547) | ⚪ 인쇄만: 동료 초과수익 A · 대장 B′ 등 | **1** | 🔒 **동결 0549129**(2026-10-17 · 사장님 「547로 동결·실행 (Recommended)」) · 🔒 **§4-6 면제**(같은 원장 재시도 금지 — 이 건 1회 · 사장님 10-08 「면제 + 수정판 과거 검정」) · 기각 전용 |
 
+> 🆕 **2026-12-19 `NW1` 개정 등재** — [`../../docs/prereg_2026-09-14_news_disclosure_surge_amendment_2026-12-19.md`](../../docs/prereg_2026-09-14_news_disclosure_surge_amendment_2026-12-19.md) · 표본 끝 = 네이버 공백과 n3·b60 창이 겹치지 않는 마지막 scan_date(11-19) · 귀무 통과 = R ∧ K2 이진판 · 개봉 = 2a → 2b · 주 검정 m 은 그대로 1(총계 불변) · «실행된 N1» 은 결과 커밋에서 갱신(L1 R + K2 +1) · 판정 손잡이 불변
+
 ### 🆕 청산 축 (2026-08-17 신설 — 사장님 지시)
 
 위 표는 **「누가 후보가 되나」(진입)** 축이다. 사장님 지시로 **「언제 파나」(청산)** 축이 열렸다.
