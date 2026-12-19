@@ -5,3 +5,6 @@
 {"stage": "2a", "event": "start", "at": "2026-12-19T13:50:10", "argv": ["--stage", "2a", "--gate-commit", "baffc64af367c481768a6f65ec837e9167917888"], "head": "d5272a33a4547303a09a8400fca6b0e18638dc52", "versions": {"numpy": "2.0.2", "python": "3.9.13"}}
 {"stage": "2a", "event": "y_read", "at": "2026-12-19T13:50:12", "pairs": 33215}
 {"stage": "2a", "event": "end", "at": "2026-12-19T13:50:19"}
+{"stage": "2b", "event": "start", "at": "2026-12-19T13:50:47", "argv": ["--stage", "2b", "--gate-commit", "baffc64af367c481768a6f65ec837e9167917888", "--a2-commit", "e4bacd10de844b0bf0f7f7f34c01ddaa1d2f07d6"], "head": "e4bacd10de844b0bf0f7f7f34c01ddaa1d2f07d6", "versions": {"numpy": "2.0.2", "python": "3.9.13"}}
+{"stage": "2b", "event": "y_read", "at": "2026-12-19T13:50:49"}
+{"stage": "2b", "event": "end", "at": "2026-12-19T13:50:50"}
