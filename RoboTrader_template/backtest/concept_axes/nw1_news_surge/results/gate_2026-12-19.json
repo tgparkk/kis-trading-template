@@ -1,0 +1,444 @@
+{
+ "meta": {
+  "run_at": "2026-12-19T13:26:27",
+  "head": "ceb81209f3329540440bbd6ffba70d123c835b6a",
+  "amendment": "docs/prereg_2026-09-14_news_disclosure_surge_amendment_2026-12-19.md",
+  "versions": {
+   "numpy": "2.0.2",
+   "python": "3.9.13"
+  },
+  "cutoff": "2026-12-19 00:00:00",
+  "dart_cls_sha256": "259d7bd9099d99aedd31b5041432f68e76a5d7271d284e71e74df67bbbf5636d",
+  "input_sha256": {
+   "calendar": "9c147054cd8bda33e6cea49e7f331bf53f9e9389714a1dfb47130ac615b5ad37",
+   "ledger": "50c5f650a05a34ceab1e50302ed97bb6ef792d46ce9b42ca00b1ad0b1338e02b",
+   "news_v1": "9fe8cafd319ae3a5df74e5fcb6bfe5e1a95d0464c6654e6ac49a783f55e9985f"
+  },
+  "fingerprint": {
+   "news_rows": 371739,
+   "news_max_published_at": "2026-12-19 13:00:00",
+   "news_stock_rows": 594259,
+   "snapshots": {
+    "book_pullback_ma20": 2890,
+    "daytrading_3methods_breakout": 2101,
+    "minervini_volume_dryup": 1350
+   },
+   "daily_prices_max_date": "2026-12-18"
+  },
+  "rerun_reason": null
+ },
+ "result": {
+  "a1": {
+   "gap_start": "2026-11-19T16:06:14",
+   "gap_end": "2026-12-18T11:00:10",
+   "last_clean_scan_date": "2026-11-19",
+   "matches_1119": true
+  },
+  "g1_v1": {
+   "ma20": {
+    "n": 1858,
+    "true": 273,
+    "c": 0.14693218514531756,
+    "g1a": true,
+    "g1b": true
+   },
+   "daytrading": {
+    "n": 1436,
+    "true": 255,
+    "c": 0.1775766016713092,
+    "g1a": true,
+    "g1b": true
+   },
+   "minervini": {
+    "n": 1290,
+    "true": 173,
+    "c": 0.13410852713178295,
+    "g1a": true,
+    "g1b": true
+   },
+   "pool": {
+    "true": 701,
+    "n": 4584,
+    "g1b_pool": true
+   },
+   "pass": true
+  },
+  "g1_v3_print": {
+   "ma20": {
+    "n": 1858,
+    "true": 279
+   },
+   "daytrading": {
+    "n": 1436,
+    "true": 256
+   },
+   "minervini": {
+    "n": 1290,
+    "true": 152
+   }
+  },
+  "g2g3_v1": {
+   "ma20": {
+    "months": {
+     "2026-06": {
+      "n": 218,
+      "true": 19
+     },
+     "2026-07": {
+      "n": 343,
+      "true": 42
+     },
+     "2026-08": {
+      "n": 390,
+      "true": 52
+     },
+     "2026-09": {
+      "n": 400,
+      "true": 60
+     },
+     "2026-10": {
+      "n": 296,
+      "true": 46
+     },
+     "2026-11": {
+      "n": 211,
+      "true": 54
+     }
+    },
+    "g2_raw": 0.21978021978021978,
+    "g2_norm": 0.28301810130646693,
+    "g3": 2.9363931154901466,
+    "g2_flag": false,
+    "g3_flag": false
+   },
+   "daytrading": {
+    "months": {
+     "2026-06": {
+      "n": 116,
+      "true": 17
+     },
+     "2026-07": {
+      "n": 199,
+      "true": 28
+     },
+     "2026-08": {
+      "n": 350,
+      "true": 66
+     },
+     "2026-09": {
+      "n": 380,
+      "true": 62
+     },
+     "2026-10": {
+      "n": 247,
+      "true": 39
+     },
+     "2026-11": {
+      "n": 144,
+      "true": 43
+     }
+    },
+    "g2_raw": 0.25882352941176473,
+    "g2_norm": 0.2725821308621138,
+    "g3": 2.1222718253968256,
+    "g2_flag": false,
+    "g3_flag": false
+   },
+   "minervini": {
+    "months": {
+     "2026-06": {
+      "n": 340,
+      "true": 16
+     },
+     "2026-07": {
+      "n": 400,
+      "true": 52
+     },
+     "2026-08": {
+      "n": 329,
+      "true": 77
+     },
+     "2026-09": {
+      "n": 173,
+      "true": 23
+     },
+     "2026-10": {
+      "n": 39,
+      "true": 5
+     },
+     "2026-11": {
+      "n": 9,
+      "true": 0
+     }
+    },
+    "g2_raw": 0.44508670520231214,
+    "g2_norm": 0.3481457684941138,
+    "g3": "inf",
+    "g2_flag": false,
+    "g3_flag": true
+   },
+   "pool": {
+    "months": {
+     "2026-06": {
+      "n": 674,
+      "true": 52
+     },
+     "2026-07": {
+      "n": 942,
+      "true": 122
+     },
+     "2026-08": {
+      "n": 1069,
+      "true": 195
+     },
+     "2026-09": {
+      "n": 953,
+      "true": 145
+     },
+     "2026-10": {
+      "n": 582,
+      "true": 90
+     },
+     "2026-11": {
+      "n": 364,
+      "true": 97
+     }
+    },
+    "g2_raw": 0.2781740370898716,
+    "g2_norm": 0.2769090662191518,
+    "g3": 3.4540363482671177,
+    "g2_flag": false,
+    "g3_flag": true
+   },
+   "g2_flag_any": false,
+   "g3_flag_any": true
+  },
+  "g2g3_v3_print": {
+   "ma20": {
+    "months": {
+     "2026-06": {
+      "n": 218,
+      "true": 19
+     },
+     "2026-07": {
+      "n": 343,
+      "true": 42
+     },
+     "2026-08": {
+      "n": 390,
+      "true": 51
+     },
+     "2026-09": {
+      "n": 400,
+      "true": 58
+     },
+     "2026-10": {
+      "n": 296,
+      "true": 50
+     },
+     "2026-11": {
+      "n": 211,
+      "true": 59
+     }
+    },
+    "g2_raw": 0.2114695340501792,
+    "g2_norm": 0.2994075143422015,
+    "g3": 3.2082813669244197,
+    "g2_flag": false,
+    "g3_flag": true
+   },
+   "daytrading": {
+    "months": {
+     "2026-06": {
+      "n": 116,
+      "true": 17
+     },
+     "2026-07": {
+      "n": 199,
+      "true": 28
+     },
+     "2026-08": {
+      "n": 350,
+      "true": 67
+     },
+     "2026-09": {
+      "n": 380,
+      "true": 59
+     },
+     "2026-10": {
+      "n": 247,
+      "true": 41
+     },
+     "2026-11": {
+      "n": 144,
+      "true": 44
+     }
+    },
+    "g2_raw": 0.26171875,
+    "g2_norm": 0.27639719153599496,
+    "g3": 2.171626984126984,
+    "g2_flag": false,
+    "g3_flag": false
+   },
+   "minervini": {
+    "months": {
+     "2026-06": {
+      "n": 340,
+      "true": 16
+     },
+     "2026-07": {
+      "n": 400,
+      "true": 52
+     },
+     "2026-08": {
+      "n": 329,
+      "true": 66
+     },
+     "2026-09": {
+      "n": 173,
+      "true": 16
+     },
+     "2026-10": {
+      "n": 39,
+      "true": 2
+     },
+     "2026-11": {
+      "n": 9,
+      "true": 0
+     }
+    },
+    "g2_raw": 0.4342105263157895,
+    "g2_norm": 0.3847232383277367,
+    "g3": "inf",
+    "g2_flag": false,
+    "g3_flag": true
+   },
+   "pool": {
+    "months": {
+     "2026-06": {
+      "n": 674,
+      "true": 52
+     },
+     "2026-07": {
+      "n": 942,
+      "true": 122
+     },
+     "2026-08": {
+      "n": 1069,
+      "true": 184
+     },
+     "2026-09": {
+      "n": 953,
+      "true": 133
+     },
+     "2026-10": {
+      "n": 582,
+      "true": 93
+     },
+     "2026-11": {
+      "n": 364,
+      "true": 103
+     }
+    },
+    "g2_raw": 0.2678311499272198,
+    "g2_norm": 0.29441793991471915,
+    "g3": 3.6676880811496195,
+    "g2_flag": false,
+    "g3_flag": true
+   },
+   "g2_flag_any": false,
+   "g3_flag_any": true
+  },
+  "g5": {
+   "ma20": {
+    "stocks": 768,
+    "stocks_never_news": 3,
+    "cand_zero_n3_b60": 103,
+    "cand_b60_zero": 112,
+    "cand": 1858
+   },
+   "daytrading": {
+    "stocks": 861,
+    "stocks_never_news": 9,
+    "cand_zero_n3_b60": 111,
+    "cand_b60_zero": 126,
+    "cand": 1436
+   },
+   "minervini": {
+    "stocks": 128,
+    "stocks_never_news": 1,
+    "cand_zero_n3_b60": 22,
+    "cand_b60_zero": 24,
+    "cand": 1290
+   },
+   "dart_rows": 123394,
+   "dart_unlinked": 47278
+  },
+  "g6": {
+   "dart_linked_exR4": 63203,
+   "dart_amend": 9063,
+   "sum_n3_b60_before": 45514,
+   "sum_n3_b60_after": 38734,
+   "s1_true_before": 692,
+   "s1_true_after": 701
+  },
+  "g7": "해당 없음(피처 3 연기)",
+  "refute_k": {
+   "ma20": {
+    "canon_N": 0.07207207207207207,
+    "canon_Neff": 0.07207207207207207,
+    "bytime_N": 0.15315315315315314,
+    "bytime_Neff": 0.16216216216216217,
+    "flag": false,
+    "print_N0_excluded_bytime_N": 0.15315315315315314,
+    "N_median": 20.0
+   },
+   "daytrading": {
+    "canon_N": 0.21621621621621623,
+    "canon_Neff": 0.21621621621621623,
+    "bytime_N": 0.34234234234234234,
+    "bytime_Neff": 0.36036036036036034,
+    "flag": false,
+    "print_N0_excluded_bytime_N": 0.34234234234234234,
+    "N_median": 13.0
+   },
+   "minervini": {
+    "canon_N": 0.36036036036036034,
+    "canon_Neff": 0.36036036036036034,
+    "bytime_N": 0.3783783783783784,
+    "bytime_Neff": 0.3783783783783784,
+    "flag": false,
+    "print_N0_excluded_bytime_N": 0.26595744680851063,
+    "print_TT_before_0825_bytime_N": 0.0,
+    "print_TT_after_0825_bytime_N": 0.711864406779661,
+    "print_text_before_0922_bytime_N": 0.125,
+    "print_text_after_0922_bytime_N": 0.8461538461538461,
+    "N_median": 14.0
+   }
+  },
+  "episodes_pre_exclusion": {
+   "ma20": {
+    "episodes": 1666,
+    "first_true": 241,
+    "usable_true": 241,
+    "usable_false": 1116,
+    "usable_days": 86
+   },
+   "daytrading": {
+    "episodes": 1277,
+    "first_true": 207,
+    "usable_true": 207,
+    "usable_false": 784,
+    "usable_days": 78
+   },
+   "minervini": {
+    "episodes": 247,
+    "first_true": 33,
+    "usable_true": 32,
+    "usable_false": 71,
+    "usable_days": 23
+   }
+  },
+  "union_days": 111
+ }
+}
