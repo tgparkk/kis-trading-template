@@ -181,7 +181,7 @@ target_stocks: []
 | **15:20** | `closing_auction_start` | `get_market_phase()` 가 `CLOSING_CUTOFF` 로 넘어가고 `can_place_order()` 가 **매수·매도 주문을 전부 차단**(EOD 청산만 `force`). 이것이 실효 신규매수 마감이다 |
 | 15:00 | `eod_liquidation_hour/minute` | `is_eod_liquidation_time()` — `holding_period="intraday"` 전략만 청산·신규매수 차단. **라이브 8전략은 전부 `swing`** 이라 해당 없음 |
 | 12:00 | `buy_cutoff_hour` | 🔴 **결선 안 됨.** `should_stop_buying()`/`is_new_buy_blocked()` 의 프로덕션 호출자 0건. `new_buy_cutoff`(15:20) 키도 호출자 0 |
-| 특수일 | `special_days` | 날짜별 override(등록 항목은 `2025-11-13` 수능일 하나: 10:00~16:30) |
+| 특수일 | `special_days` | 날짜별 override(등록 항목은 `2025-11-13`·`2026-11-19` 수능일 10:00~16:30 + `2027-01-04` 새해 첫 거래일 10:00~15:30) |
 
 ---
 

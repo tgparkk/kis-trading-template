@@ -167,7 +167,7 @@ SELECTED ──매수주문──→ BUY_PENDING ──체결──→ POSITIONE
 
 ### 3.3 09:00~09:05 — 손절 판정 정지
 
-`PositionMonitor._analyze_sell_for_stock` 은 `hour == 9 and minute < 5` 동안 손절(및 stale 손절)을 건너뛴다. 익절·max_holding·전략 매도 신호는 그대로. 주문 자체는 09:00 부터 가능하다 — `opening_protection` 구간은 `can_place_order()` 가 차단하지 않는다(`config/market_hours.py` 헤더 주석).
+`PositionMonitor._analyze_sell_for_stock` 은 그날 개장 시각(`MarketHours.get_market_hours('KRX', now)['market_open']`)부터 5분 동안 손절(및 stale 손절)을 건너뛴다 — 평소 09:00~09:05, 늦게 여는 특수일은 그날 개장부터(예: 2027-01-04 10:00~10:05), 설정을 못 읽으면 09:00~09:05. 익절·max_holding·전략 매도 신호는 그대로. 주문 자체는 09:00 부터 가능하다 — `opening_protection` 구간은 `can_place_order()` 가 차단하지 않는다(`config/market_hours.py` 헤더 주석).
 
 ### 3.4 장중 — 3초 루프 (§2.2) + 5초 모니터
 

@@ -411,3 +411,75 @@ class TestSuneungAuctionKeys:
         assert hours['opening_protection_end'] == time(9, 5)
         assert hours['closing_auction_start'] == time(15, 20)
         assert hours['new_buy_cutoff'] == time(15, 20)
+
+
+class TestNewYearOpening2027:
+    """새해 첫 거래일(2027-01-04 월) 개장식 — 10:00 개장 · 마감은 평소대로 15:30(수능일과 다르다)"""
+
+    def test_only_the_open_side_differs_from_default(self):
+        """특수일 칸은 기본값을 통째로 대신한다 → 기본 키가 전부 있고, 늦춘 3개 말고는 기본값과 같아야 한다."""
+        krx = MarketHours.MARKET_CONFIG['KRX']
+        default, special = krx['default'], krx['special_days']['2027-01-04']
+        assert set(special) == set(default) | {'reason'}
+        assert {k for k in default if special[k] != default[k]} == {
+            'market_open', 'pre_auction_start', 'opening_protection_end'}
+        assert special['market_open'] == time(10, 0)
+        assert special['pre_auction_start'] == time(9, 30)
+        assert special['opening_protection_end'] == time(10, 5)
+        assert special['reason'] == '새해 첫 거래일 개장식 (1시간 늦게 개장 · 마감 그대로)'
+
+    @pytest.mark.parametrize("h,m,s,is_open,can_order", [
+        (9, 0, 0, False, False),      # 고치기 전엔 여기서 메인 루프가 돌았다
+        (9, 59, 59, False, False),
+        (10, 0, 0, True, True),
+        (15, 19, 59, True, True),
+        (15, 20, 0, True, False),     # 마감 동시호가 — 평소와 같음
+        (15, 30, 0, True, False),
+        (15, 30, 1, False, False),
+    ])
+    def test_open_and_order_boundaries(self, h, m, s, is_open, can_order):
+        dt = kst_dt(2027, 1, 4, h, m, s)
+        assert MarketHours.is_market_open('KRX', dt) is is_open
+        assert MarketHours.can_place_order(None, 'KRX', dt) is can_order
+
+    @pytest.mark.parametrize("h,m,s,phase", [
+        (9, 29, 59, MarketPhase.PRE_MARKET),
+        (9, 30, 0, MarketPhase.PRE_AUCTION),
+        (9, 59, 59, MarketPhase.PRE_AUCTION),
+        (10, 0, 0, MarketPhase.OPENING_PROTECTION),
+        (10, 4, 59, MarketPhase.OPENING_PROTECTION),
+        (10, 5, 0, MarketPhase.MARKET_OPEN),
+        (15, 20, 0, MarketPhase.CLOSING_CUTOFF),
+        (15, 31, 0, MarketPhase.POST_MARKET),
+    ])
+    def test_phases(self, h, m, s, phase):
+        assert MarketHours.get_market_phase('KRX', kst_dt(2027, 1, 4, h, m, s)) == phase
+
+    def test_eod_liquidation_stays_at_1500(self):
+        assert MarketHours.is_eod_liquidation_time('KRX', kst_dt(2027, 1, 4, 14, 59, 59)) is False
+        assert MarketHours.is_eod_liquidation_time('KRX', kst_dt(2027, 1, 4, 15, 0, 0)) is True
+
+    def test_after_1005_every_minute_same_as_next_normal_day(self):
+        """10:05 부터 자정까지는 다음 날(평소 날)과 모든 판정이 같다."""
+        def judge(dt):
+            return (MarketHours.is_market_open('KRX', dt), MarketHours.can_place_order(None, 'KRX', dt),
+                    MarketHours.get_market_phase('KRX', dt), MarketHours.get_market_status('KRX', dt),
+                    MarketHours.is_eod_liquidation_time('KRX', dt), MarketHours.should_stop_buying('KRX', dt))
+
+        for minute in range(10 * 60 + 5, 24 * 60):
+            h, m = divmod(minute, 60)
+            assert judge(kst_dt(2027, 1, 4, h, m)) == judge(kst_dt(2027, 1, 5, h, m)), f"{h:02d}:{m:02d}"
+
+    @pytest.mark.parametrize("y,m,d", [(2026, 12, 30), (2027, 1, 5)])
+    def test_neighbor_trading_days_still_open_at_0900(self, y, m, d):
+        hours = MarketHours.get_market_hours('KRX', kst_dt(y, m, d, 0, 0))
+        assert hours['is_special_day'] is False
+        assert not MarketHours.is_market_open('KRX', kst_dt(y, m, d, 8, 59, 59))
+        assert MarketHours.is_market_open('KRX', kst_dt(y, m, d, 9, 0, 0))
+        assert MarketHours.can_place_order(None, 'KRX', kst_dt(y, m, d, 9, 0, 0))
+
+    def test_startup_banner_says_1000(self):
+        info = MarketHours.get_today_info('KRX', kst_dt(2027, 1, 4, 7, 40))
+        assert '[!] 새해 첫 거래일 개장식 (1시간 늦게 개장 · 마감 그대로)' in info
+        assert '장 시작: 10:00' in info and '장 마감: 15:30' in info
+        assert '주문 가능: 10:00~15:20' in info

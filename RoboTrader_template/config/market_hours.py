@@ -235,6 +235,21 @@ class MarketHours:
                     'new_buy_cutoff': time(16, 20),
                     'reason': '수능일 (1시간 지연)'
                 },
+                # 새해 첫 거래일 (2027년 · 01-04 월) — 개장식으로 개장만 1시간 늦고 마감은 평소대로(수능일과 다름)
+                # (2026-12-17 언론 보도 기준 · KRX 원문 공지 미확인 · 2026-01-02 도 같은 방식)
+                '2027-01-04': {
+                    'market_open': time(10, 0),     # 10:00
+                    'market_close': time(15, 30),   # 15:30 (평소와 같음)
+                    'buy_cutoff_hour': 12,          # 12시 이후 매수 중단
+                    'eod_liquidation_hour': 15,     # 15시 시장가 일괄매도
+                    'eod_liquidation_minute': 0,    # 15:00 정각
+                    # 기본값 통째 대체 방지 — 기본값과 같은 키도 전부 적는다(위 수능 칸 주석 참고)
+                    'pre_auction_start': time(9, 30),
+                    'opening_protection_end': time(10, 5),
+                    'closing_auction_start': time(15, 20),
+                    'new_buy_cutoff': time(15, 20),
+                    'reason': '새해 첫 거래일 개장식 (1시간 늦게 개장 · 마감 그대로)'
+                },
                 # 향후 특수일 추가 가능
                 # '2025-12-31': { ... },  # 연말 단축거래
             }
