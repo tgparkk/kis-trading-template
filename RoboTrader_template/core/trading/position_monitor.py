@@ -22,6 +22,7 @@ from config.constants import (
     TRAILING_STOP_ACTIVATION_RATE,
     TRAILING_STOP_CALLBACK_RATE,
 )
+from config.market_hours import MarketHours
 
 # Circuit Breaker 상수
 CB_MAX_FAILURES = 3           # 일반 오류 circuit breaker 활성화 실패 횟수
@@ -243,12 +244,20 @@ class PositionMonitor:
                 # (2026-10-10 사장님 (a′)). 예외는 안에서 삼킨다. 손익절 보류는 (a)안 몫.
                 self._corp_action_price_alert(trading_stock, profit_rate)
 
-                # 09:00~09:05 사이에는 손절 체크 안 함 (익절만)
+                # 개장 뒤 5분에는 손절 체크 안 함 (익절만) — 평소 09:00~09:05 · 특수일은 그날 개장 시각부터
                 current_time = now_kst()
-                is_before_rebalancing = (
-                    current_time.hour == 9 and
-                    current_time.minute < 5
-                )
+                try:
+                    market_open = MarketHours.get_market_hours('KRX', current_time)['market_open']
+                    opened_at = current_time.replace(
+                        hour=market_open.hour, minute=market_open.minute, second=0, microsecond=0)
+                    is_before_rebalancing = opened_at <= current_time < opened_at + timedelta(minutes=5)
+                except Exception as e:
+                    # 거래시간 설정을 못 읽어도 매도 판단은 멈추지 않는다 — 평소 개장(09:00) 기준
+                    self.logger.warning(f"개장 시각 조회 실패 — 손절 유예를 09:00~09:05 로 판정: {e}")
+                    is_before_rebalancing = (
+                        current_time.hour == 9 and
+                        current_time.minute < 5
+                    )
 
                 # 장기보유 종목 우선 청산 (더 타이트한 임계값 적용)
                 if getattr(trading_stock, 'is_stale', False) is True:
