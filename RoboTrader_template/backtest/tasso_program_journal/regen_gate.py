@@ -705,6 +705,8 @@ MANUAL_DOCS = [
     "PREREG_POST14.md",
     # 🔴 2026-11-26 post14 산문 2본 + 정오표 (사람이 쓴 것 · verifier 1패스 뒤 · 값 계산 0 · SEL 미실행이라 SEL 산문 없음 · 등재 «시점»에 이미 있다).
     "RESULTS_EXIT_V2_POST14.md", "RESULTS_S5_POST14.md", "ERRATA_2026-11-26_post14_values.md",
+    # 🔴 2026-12-27 매도 순서 축 정오표 (사람이 쓴 것 · 러너 0 · 원장 0 · 동결 문서 수정 0 · 등재 «시점»에 이미 있다).
+    "ERRATA_2026-12-27_exit_sort_order.md",
     # 🔴 `verify_ledger_post8.py` 는 post5·post6·post7 판 전례대로 **일부러 등재하지 않는다**
     #    (원장 검증기는 `RESULTS_*.md` 를 만들지 않아 재현 게이트의 대상축이 아니다).
 ]
