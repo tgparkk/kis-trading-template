@@ -8,6 +8,7 @@ import threading
 import yaml
 import requests
 from datetime import datetime
+from http.cookiejar import DefaultCookiePolicy
 from typing import Dict, Optional, NamedTuple
 from utils.logger import setup_logger
 from utils.korean_time import now_kst
@@ -27,6 +28,10 @@ logger = setup_logger(__name__)
 API_CONNECT_TIMEOUT = 5     # 연결 타임아웃 (초)
 API_READ_TIMEOUT = 30       # 읽기 타임아웃 (초)
 API_REQUEST_TIMEOUT = (API_CONNECT_TIMEOUT, API_READ_TIMEOUT)  # requests용 튜플
+
+# 조회(GET) 접속 이어 쓰기 — env KIS_HTTP_REUSE (2026-12-30 · 새 접속의 TLS 악수 2.2% 가 1초 초과)
+HTTP_REUSE_MAX_IDLE = 15       # 마지막으로 쓴 지 이보다 오래된 접속은 닫고 새로 연다 (초)
+HTTP_REUSE_READ_TIMEOUT = 5    # 이어 쓰는 접속의 읽기 타임아웃 (초) — 넘으면 새 접속으로 한 번 다시
 
 # 토큰 파일 경로 (인스턴스별 분리 — 같은 cwd서 계좌 토큰 충돌 방지)
 TOKEN_FILE_PATH = os.path.join(os.path.abspath(os.getcwd()), TOKEN_FILE)
@@ -53,6 +58,10 @@ _min_api_interval = API_CALL_INTERVAL  # 최소 60ms 간격 (초당 약 16-17회
 _max_retries = API_MAX_RETRIES  # 최대 재시도 횟수
 _retry_delay_base = API_RETRY_DELAY_BASE  # 기본 재시도 지연 시간(초) - 속도 제한 오류 대응 강화
 
+# 조회(GET) 접속 이어 쓰기 — 스레드마다 세션 하나(requests.Session 은 스레드끼리 나눠 쓰지 않는다)
+_http_local = threading.local()
+_http_stats_lock = threading.Lock()  # 접속·느린 호출 셈 전용(_api_lock 은 잠든 채 쥐고 있어 같이 쓰면 조회가 밀린다)
+
 # API 호출 통계 수집
 _api_stats = {
     'total_calls': 0,
@@ -60,7 +69,13 @@ _api_stats = {
     'rate_limit_errors': 0,
     'other_errors': 0,
     'total_wait_time': 0.0,  # 총 대기 시간
-    'last_rate_limit_time': None  # 마지막 속도 제한 오류 발생 시간
+    'last_rate_limit_time': None,  # 마지막 속도 제한 오류 발생 시간
+    # 조회(GET)만 — 앞의 셋을 더하면 GET 수
+    'http_reused': 0,  # 이어 쓴 접속으로 끝남
+    'http_new': 0,  # 처음부터 새 접속(이어 쓰기가 꺼져 있으면 전부)
+    'http_reconnected': 0,  # 이어 쓰던 접속이 끊김·무응답 → 새 접속으로 다시 보냄
+    'http_over_1s': 0,  # 1초 넘게 걸림(실패 포함)
+    'http_over_5s': 0  # 5초 넘게 걸림(1초 넘은 수에도 들어 있음)
 }
 
 # 기본 헤더
@@ -315,6 +330,83 @@ class APIResp:
         logger.error(f'rt_cd: {self.getBody().rt_cd}, msg_cd: {self.getErrorCode()}, msg1: {self.getErrorMessage()}')
 
 
+def _is_http_reuse_enabled() -> bool:
+    """env KIS_HTTP_REUSE — off(기본·미지값) | paper(실전 인스턴스 = KIS_INSTANCE_DIR 있으면 off) | on. 호출 시점에 읽는다."""
+    mode = os.environ.get("KIS_HTTP_REUSE", "off").strip().lower()
+    return mode == "on" or (mode == "paper" and not os.environ.get("KIS_INSTANCE_DIR", "").strip())
+
+
+def _get_http_session() -> requests.Session:
+    """이 스레드의 조회용 세션(접속 1개 · 재시도 0). 쿠키는 저장하지 않는다(호출마다 새 접속일 때와 같게)."""
+    session = getattr(_http_local, 'session', None)
+    if session is None:
+        session = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=1, pool_maxsize=1, max_retries=0)
+        session.mount('https://', adapter)
+        session.mount('http://', adapter)
+        session.cookies.set_policy(DefaultCookiePolicy(allowed_domains=[]))
+        _http_local.session = session
+        _http_local.last_used = float('-inf')  # 아직 제대로 받은 답 없음 → 남은 접속이 있어도 새로 연다
+    return session
+
+
+def _get_idle_connection(session: requests.Session):
+    """세션이 쥐고 쉬는 접속(urllib3 연결 객체), 없으면 None."""
+    pools = session.get_adapter('https://').poolmanager.pools
+    return next((conn for key in pools.keys() for conn in list(pools[key].pool.queue) if conn is not None), None)
+
+
+def _http_get(url: str, headers: Dict, params: Dict) -> requests.Response:
+    """조회(GET) 전용 — 꺼져 있으면(기본) 지금까지처럼 호출마다 새 접속, 켜져 있으면 스레드마다 접속 하나를 이어 쓴다.
+
+    이어 쓰던 접속이 끊겼거나 HTTP_REUSE_READ_TIMEOUT 안에 답이 없으면 새 접속으로 그 자리에서 한 번만 다시 보낸다
+    (차단기 실패로 세지 않음). 새 접속의 실패는 그대로 올려 보낸다 → _url_fetch 의 재시도 · 차단기.
+    HTTP 5xx 답은 다시 보내지 않고 돌려주되, 다음 물음은 새 접속으로 한다(아픈 서버에 붙어 있지 않게).
+    """
+    started = time.monotonic()
+    route = 'http_new'
+    try:
+        if not _is_http_reuse_enabled():
+            return requests.get(url, headers=headers, params=params, timeout=API_REQUEST_TIMEOUT)
+
+        try:
+            from urllib3.util import is_connection_dropped  # 꺼진 봇의 시작을 막지 않게 켜진 길에서만
+            session = _get_http_session()
+            conn = _get_idle_connection(session)
+            if conn is not None and (is_connection_dropped(conn)
+                                     or started - _http_local.last_used > HTTP_REUSE_MAX_IDLE):
+                # 서버가 이미 끊었거나 오래 쉰 접속 → 닫고 아래에서 새로 연다
+                # (session.close() 로는 모자란다 — 앞 응답 객체가 남아 있으면 소켓이 열린 채로 있다)
+                conn.close()
+                conn = None
+        except Exception as e:  # 라이브러리 안쪽이 달라짐 등 — 아직 아무것도 안 보냈으므로 지금 방식으로 물러난다
+            logger.debug(f"접속 이어 쓰기 준비 실패 → 새 접속으로: {e}")
+            return requests.get(url, headers=headers, params=params, timeout=API_REQUEST_TIMEOUT)
+
+        res = None
+        if conn is not None:
+            route = 'http_reused'
+            try:
+                res = session.get(url, headers=headers, params=params,
+                                  timeout=(API_CONNECT_TIMEOUT, HTTP_REUSE_READ_TIMEOUT))
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+                route = 'http_reconnected'
+                logger.debug(f"이어 쓰던 접속 실패 → 새 접속으로 다시: {e}")
+                _wait_for_api_limit()
+        if res is None:
+            res = session.get(url, headers=headers, params=params, timeout=API_REQUEST_TIMEOUT)
+        _http_local.last_used = time.monotonic() if res.status_code < 500 else float('-inf')
+        return res
+    finally:
+        elapsed = time.monotonic() - started
+        with _http_stats_lock:
+            _api_stats[route] += 1
+            if elapsed > 1:
+                _api_stats['http_over_1s'] += 1
+            if elapsed > 5:
+                _api_stats['http_over_5s'] += 1
+
+
 def _url_fetch(api_url: str, ptr_id: str, tr_cont: str, params: Dict,
                appendHeaders: Optional[Dict] = None, postFlag: bool = False,
                hashFlag: bool = True) -> Optional[APIResp]:
@@ -379,7 +471,7 @@ def _url_fetch(api_url: str, ptr_id: str, tr_cont: str, params: Dict,
                     set_order_hash_key(headers, params)
                 res = requests.post(url, headers=headers, data=json.dumps(params), timeout=API_REQUEST_TIMEOUT)
             else:
-                res = requests.get(url, headers=headers, params=params, timeout=API_REQUEST_TIMEOUT)
+                res = _http_get(url, headers, params)
 
             # 응답 처리
             # 차단기 기록 기준: 200+rt_cd=0 → success · 200+비즈니스 오류(OPSQ1002 SESSION FULL·HTML 본문 포함)·
@@ -440,7 +532,7 @@ def _url_fetch(api_url: str, ptr_id: str, tr_cont: str, params: Dict,
                                         set_order_hash_key(headers, params)
                                     res = requests.post(url, headers=headers, data=json.dumps(params), timeout=API_REQUEST_TIMEOUT)
                                 else:
-                                    res = requests.get(url, headers=headers, params=params, timeout=API_REQUEST_TIMEOUT)
+                                    res = _http_get(url, headers, params)
 
                                 # 재호출 결과 처리
                                 if res.status_code == 200:
@@ -712,7 +804,12 @@ def get_api_statistics():
         'success_rate': round(success_rate, 2),
         'rate_limit_rate': round(rate_limit_rate, 2),
         'total_wait_time': round(_api_stats['total_wait_time'], 2),
-        'last_rate_limit_time': _api_stats['last_rate_limit_time'].isoformat() if _api_stats['last_rate_limit_time'] else None
+        'last_rate_limit_time': _api_stats['last_rate_limit_time'].isoformat() if _api_stats['last_rate_limit_time'] else None,
+        'http_reused': _api_stats['http_reused'],
+        'http_new': _api_stats['http_new'],
+        'http_reconnected': _api_stats['http_reconnected'],
+        'http_over_1s': _api_stats['http_over_1s'],
+        'http_over_5s': _api_stats['http_over_5s']
     }
 
 
@@ -725,7 +822,12 @@ def reset_api_statistics():
         'rate_limit_errors': 0,
         'other_errors': 0,
         'total_wait_time': 0.0,
-        'last_rate_limit_time': None
+        'last_rate_limit_time': None,
+        'http_reused': 0,
+        'http_new': 0,
+        'http_reconnected': 0,
+        'http_over_1s': 0,
+        'http_over_5s': 0
     }
 
 
