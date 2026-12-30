@@ -146,33 +146,34 @@
     "PREREG_POST14.md",
     "RESULTS_EXIT_V2_POST14.md",
     "RESULTS_S5_POST14.md",
-    "ERRATA_2026-11-26_post14_values.md"
+    "ERRATA_2026-11-26_post14_values.md",
+    "ERRATA_2026-12-27_exit_sort_order.md"
   ],
   "db_fingerprint": {
     "daily_prices[>=2026-04-01]": [
-      430579,
-      2823,
-      "2026-11-26"
+      486125,
+      2831,
+      "2026-12-24"
     ],
     "minute_candles[>=20260701]": [
-      16432465,
-      1340,
-      "20261126"
+      21848844,
+      1518,
+      "20261224"
     ],
     "investor_trend_daily": [
-      264209,
+      318829,
       2763,
-      "2026-11-23"
+      "2026-12-21"
     ],
     "short_sale_daily": [
-      288998,
+      343618,
       2763,
-      "2026-11-23"
+      "2026-12-21"
     ],
     "program_trade_daily": [
-      264209,
+      318829,
       2763,
-      "2026-11-23"
+      "2026-12-21"
     ]
   },
   "artifacts": {
