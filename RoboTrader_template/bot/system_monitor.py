@@ -984,7 +984,10 @@ class SystemMonitor:
                 f"  - 데이터 수집: {data_counts}",
                 f"  - API 통계: 총 {api_stats['total_calls']}회 호출, "
                 f"성공률 {api_stats['success_rate']}%, "
-                f"속도제한 {api_stats['rate_limit_errors']}회 ({api_stats['rate_limit_rate']}%)"
+                f"속도제한 {api_stats['rate_limit_errors']}회 ({api_stats['rate_limit_rate']}%), "
+                f"이어 씀 {api_stats['http_reused']} / 새 접속 {api_stats['http_new']} / "
+                f"다시 접속 {api_stats['http_reconnected']} / 1초 넘은 호출 {api_stats['http_over_1s']} / "
+                f"5초 넘은 호출 {api_stats['http_over_5s']}"
             ]
 
             # 후보 선정 통계 추가
